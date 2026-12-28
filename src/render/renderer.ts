@@ -1,5 +1,5 @@
 import {
-  Color, DirectionalLight, Fog, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, NoToneMapping,
+  Color, DirectionalLight, Fog, Group, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, NoToneMapping,
 } from 'three/webgpu';
 
 /** Vertical field of view. Equals 90 degrees across at 16:9. */
@@ -13,14 +13,23 @@ export class View {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(WORLD_FOV, 1, 0.05, 400);
   readonly gunScene = new Scene();
+  /** Follows the eye, so the gun is lit in world space. */
+  readonly gunMount = new Group();
   readonly gunCamera = new PerspectiveCamera(GUN_FOV, 1, 0.01, 10);
 
-  constructor(canvas: HTMLCanvasElement, forceWebGL: boolean) {
+  constructor(canvas: HTMLCanvasElement, forceWebGL: boolean, studioLights: boolean) {
     this.renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: 'high-performance' });
     this.renderer.toneMapping = NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
+    this.gunScene.add(this.gunMount);
+    addEventListener('resize', () => this.resize());
+    if (studioLights) this.addStudioLights();
+  }
+
+  /** Plain realtime lights for the greybox room. Baked rooms bring their own. */
+  private addStudioLights(): void {
     this.scene.background = new Color(SKY);
     this.scene.fog = new Fog(SKY, 18, 95);
     this.scene.add(new HemisphereLight(0xc3cdca, 0x6a6a5c, 2.9));
@@ -37,9 +46,7 @@ export class View {
     this.gunScene.add(new HemisphereLight(0xc3cdca, 0x6a6a5c, 2.8));
     const key = new DirectionalLight(0xe9dfc4, 2.3);
     key.position.set(-1.5, 3, 1.2);
-    this.gunScene.add(key);
-
-    addEventListener('resize', () => this.resize());
+    this.gunMount.add(key, key.target);
   }
 
   async init(): Promise<void> {
@@ -62,6 +69,10 @@ export class View {
 
   render(): void {
     const r = this.renderer;
+    this.gunCamera.position.copy(this.camera.position);
+    this.gunCamera.quaternion.copy(this.camera.quaternion);
+    this.gunMount.position.copy(this.camera.position);
+    this.gunMount.quaternion.copy(this.camera.quaternion);
     r.autoClear = true;
     r.render(this.scene, this.camera);
     r.autoClear = false;

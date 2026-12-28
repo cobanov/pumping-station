@@ -8,6 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "bake": "node tools/bake/bake.ts",
+    "textures": "node tools/textures/makeRoomSet.ts",
     "test": "vitest run",
     "play": "playwright test"
   },
@@ -20,6 +22,7 @@
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

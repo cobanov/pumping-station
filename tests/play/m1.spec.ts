@@ -4,7 +4,7 @@ import { Driver } from './driver';
 const SHAPE = 'const f = (v) => [v.x, v.y, v.z].map((n) => +n.toFixed(3));';
 
 test('menu, pointer lock and mouse look', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?room=greybox');
   await page.waitForTimeout(800);
   await page.screenshot({ path: 'shots/01-menu.png' });
   await page.getByRole('button', { name: 'Click to play' }).click();

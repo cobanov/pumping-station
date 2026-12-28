@@ -10,6 +10,13 @@ Every asset source is listed here. No Valve assets, names, logos, sounds, charac
 | Prop, room and gun models | Built in code (`src/render/`) | Made for this project |
 | All sounds | Synthesized in code (`src/audio/audio.ts`) | Made for this project |
 
+## Milestone 2
+
+| Item | Source | License |
+| --- | --- | --- |
+| Wall, floor, ceiling, metal and wood textures | Drawn in code (`tools/textures/makeRoomSet.ts`) | Made for this project |
+| Lightmaps and light probes | Computed by `tools/bake/` | Made for this project |
+
 ## Libraries
 
 | Library | License |
@@ -17,3 +24,4 @@ Every asset source is listed here. No Valve assets, names, logos, sounds, charac
 | three.js | MIT |
 | Rapier 3D (`@dimforge/rapier3d-compat`) | Apache-2.0 |
 | lil-gui | MIT |
+| three-mesh-bvh (baker only) | MIT |

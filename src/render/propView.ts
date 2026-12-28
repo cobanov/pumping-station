@@ -1,6 +1,6 @@
 import {
   BoxGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, MeshLambertMaterial, MeshPhongMaterial, Quaternion,
-  Shape, ExtrudeGeometry, Path, TorusGeometry, Vector2, Vector3, type BufferGeometry, type Material, type Object3D,
+  Shape, ExtrudeGeometry, Path, TorusGeometry, Vector2, type BufferGeometry, type Material, type Object3D,
 } from 'three/webgpu';
 import type { Prop } from '../sim/prop';
 import { concreteTexture, crateTexture, paintedMetal, woodTexture } from './textures';
@@ -191,7 +191,7 @@ export class PropViews {
     }
   }
 
-  positionOf(prop: Prop, out = new Vector3()): Vector3 {
-    return out.copy(this.views[prop.index].view.position);
+  viewOf(prop: Prop): Object3D {
+    return this.views[prop.index].view;
   }
 }

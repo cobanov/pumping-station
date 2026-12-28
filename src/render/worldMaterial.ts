@@ -1,0 +1,105 @@
+import type { CubeTexture, DataArrayTexture, Texture } from 'three/webgpu';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import {
+  attribute, cameraPosition, cross, cubeTexture, dot, float, Fn, mix, normalize, normalWorldGeometry, positionWorld,
+  reflect, saturate, select, texture, uniform, uv, vec3, vec4,
+} from 'three/tsl';
+import { LAYER_BASIS, LAYER_FLAT, RNM_BASIS } from '../shared/rnm';
+import type { BlobShadows } from './blobShadows';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type N = any;
+
+/** Blend three directional light samples for a tangent-space normal. Mirrors rnmWeights() on the CPU. */
+export const rnmDiffuse = Fn(([n, l0, l1, l2]: N[]) => {
+  const w = saturate(vec3(
+    dot(n, vec3(...RNM_BASIS[0])),
+    dot(n, vec3(...RNM_BASIS[1])),
+    dot(n, vec3(...RNM_BASIS[2])),
+  )).toVar();
+  w.assign(w.mul(w));
+  return l0.mul(w.x).add(l1.mul(w.y)).add(l2.mul(w.z)).div(w.x.add(w.y).add(w.z));
+});
+
+/** Debug switches shared by every world material. */
+export const worldDebug = {
+  /** 1 shows baked light on plain grey. */
+  lightmapOnly: uniform(0),
+  /** 1 replaces every normal map with a flat one. */
+  normalOff: uniform(0),
+  /** 0, 1 or 2 shows one basis layer. -1 is off. */
+  basisLayer: uniform(-1),
+  /** 1 shows only the assigned cubemap reflection. */
+  cubemapOnly: uniform(0),
+  /** 0 while the cubemaps themselves are being captured. */
+  specular: uniform(1),
+};
+
+export interface WorldTextures {
+  base: Texture;
+  /** Normal in RGB, specular mask in alpha. */
+  normal: Texture;
+  detail: Texture;
+}
+
+export interface WorldMaterialOptions {
+  textures: WorldTextures;
+  lightmap: DataArrayTexture;
+  /** Placeholder until setCubemap() is called. */
+  cubemap: CubeTexture;
+  shadows: BlobShadows;
+  /** Detail tiles per base tile. */
+  detailScale: number;
+  f0: number;
+  tint: [number, number, number];
+}
+
+export interface WorldMaterial {
+  material: MeshBasicNodeMaterial;
+  /** Swap the reflection. A cubemap cannot be read while it is being captured. */
+  setCubemap(cube: CubeTexture): void;
+}
+
+/** Lightmapped world surface: radiosity normal mapping plus a masked cubemap reflection. */
+export function createWorldMaterial(o: WorldMaterialOptions): WorldMaterial {
+  const d = worldDebug;
+  const lmUv = attribute<'vec2'>('lightmapUv', 'vec2');
+  const layer = (i: number): N => (texture(o.lightmap, lmUv) as N).depth(i).rgb;
+
+  const normalSample: N = texture(o.textures.normal, uv());
+  const mapped = normalize(normalSample.xyz.mul(2).sub(1));
+  const n: N = select(d.normalOff.greaterThan(0.5), vec3(0, 0, 1), mapped);
+
+  const T: N = normalize(attribute<'vec3'>('frameT', 'vec3'));
+  const Ng: N = normalize(normalWorldGeometry);
+  const B: N = cross(Ng, T);
+  const Nw: N = normalize(T.mul(n.x).add(B.mul(n.y)).add(Ng.mul(n.z)));
+
+  const l0 = layer(LAYER_BASIS);
+  const l1 = layer(LAYER_BASIS + 1);
+  const l2 = layer(LAYER_BASIS + 2);
+  const single = select(d.basisLayer.lessThan(0.5), l0, select(d.basisLayer.lessThan(1.5), l1, l2));
+  const light: N = rnmDiffuse(n, l0, l1, l2);
+
+  const base: N = texture(o.textures.base, uv()).rgb;
+  const detail: N = texture(o.textures.detail, uv().mul(o.detailScale)).rgb;
+  const albedo = base.mul(detail).mul(2);
+  const shade: N = o.shadows.factor(positionWorld, Ng);
+  const diffuse = albedo.mul(light).mul(shade);
+
+  const V: N = normalize(cameraPosition.sub(positionWorld));
+  const R = reflect(V.negate(), Nw);
+  const envNode: N = cubeTexture(o.cubemap, R);
+  const env: N = envNode.level(1).rgb;
+  const fresnel = mix(float(o.f0), float(1), saturate(dot(Nw, V)).oneMinus().pow(5));
+  const specular = env.mul(normalSample.a).mul(vec3(...o.tint)).mul(fresnel).mul(d.specular);
+
+  let color: N = diffuse.add(specular);
+  color = select(d.lightmapOnly.greaterThan(0.5), layer(LAYER_FLAT).mul(0.5).mul(shade), color);
+  color = select(d.basisLayer.greaterThan(-0.5), single.mul(0.5), color);
+  color = select(d.cubemapOnly.greaterThan(0.5), env, color);
+
+  const m = new MeshBasicNodeMaterial();
+  m.colorNode = vec4(color, 1);
+  return { material: m, setCubemap: (cube) => void (envNode.value = cube) };
+}

@@ -10,7 +10,7 @@ export class Driver {
     page.on('pageerror', (e) => this.errors.push(e.message));
   }
 
-  async open(query = ''): Promise<void> {
+  async open(query = '&room=greybox'): Promise<void> {
     await this.page.goto(`/?test${query}`);
     await this.page.waitForFunction(() => (window as any).__game?.frames > 5, null, { timeout: 30_000 });
     await this.page.mouse.move(640, 360);
@@ -18,7 +18,7 @@ export class Driver {
 
   /** Runs in the page with the sim and input in scope. */
   eval<T>(body: string): Promise<T> {
-    return this.page.evaluate(`(() => { const { sim, input, view, debug } = window.__game; const { player, gun, physics } = sim; ${body} })()`) as Promise<T>;
+    return this.page.evaluate(`(() => { const { sim, input, view, debug, stage } = window.__game; const { player, gun, physics } = sim; ${body} })()`) as Promise<T>;
   }
 
   async at(x: number, y: number, z: number, yaw = 0, pitch = 0): Promise<void> {

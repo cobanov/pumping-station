@@ -3,8 +3,11 @@ import { GameAudio } from './audio/audio';
 import { TICK, TUNING } from './config/tuning';
 import { Input } from './input';
 import { buildGreybox } from './level/greybox';
+import { loadRoom } from './level/loadRoom';
+import { ROOMS } from './level/rooms';
 import { DebugDraw } from './render/debugDraw';
 import { GunView } from './render/gunView';
+import { LitStage } from './render/litStage';
 import { PropViews } from './render/propView';
 import { View } from './render/renderer';
 import { buildWorldView } from './render/worldView';
@@ -24,15 +27,20 @@ async function main(): Promise<void> {
 
   await initPhysics();
   const sim = new Sim();
-  const level = buildGreybox(sim);
+  const room = ROOMS[params.get('room') ?? 'lighting'];
+  const greybox = room ? null : buildGreybox(sim);
+  if (room) loadRoom(sim, room);
 
-  const view = new View(canvas, params.has('webgl'));
+  const view = new View(canvas, params.has('webgl'), !room);
   await view.init();
   const props = new PropViews(sim.physics.props);
   const gunView = new GunView();
   const debug = new DebugDraw();
-  view.scene.add(buildWorldView(level), props.root, debug.root);
-  view.gunScene.add(gunView.root);
+  view.scene.add(props.root, debug.root);
+  view.gunMount.add(gunView.root);
+  if (greybox) view.scene.add(buildWorldView(greybox));
+  props.update(1);
+  const stage = room ? await LitStage.create(view, sim, room, props, gunView.root) : null;
 
   const audio = new GameAudio();
   const hud = new Hud();
@@ -52,6 +60,9 @@ async function main(): Promise<void> {
     sim.resetProps();
     hud.toast('Props reset');
   });
+  for (const n of [1, 2, 3, 4, 5] as const) {
+    input.bind(`Digit${n}`, () => hud.toast(stage?.toggle(n) ?? 'This view needs a baked room'));
+  }
   input.bind('Digit6', () => {
     debug.showColliders = !debug.showColliders;
     hud.toast(`Colliders ${debug.showColliders ? 'on' : 'off'}`);
@@ -117,6 +128,7 @@ async function main(): Promise<void> {
     view.camera.rotation.set(input.pitch + kick.angle, input.yaw, kick.roll, 'YXZ');
     props.update(alpha);
     gunView.update(dt, sim.gun, sim.player, input.yaw, input.pitch);
+    stage?.update(dt, eye);
     debug.update(sim);
     hud.update(dt, sim, view.backend);
     audio.update(eye, sim.player.forward(forward), sim.gun.held?.prop.mass ?? null, sim.gun.candidateInRange || !!sim.gun.held);
@@ -126,7 +138,7 @@ async function main(): Promise<void> {
   void view.renderer.setAnimationLoop(frame);
 
   if (automated) {
-    Object.assign(window, { __game: { sim, input, view, debug, get frames() { return frames; } } });
+    Object.assign(window, { __game: { sim, input, view, debug, stage, get frames() { return frames; } } });
   }
 }
 

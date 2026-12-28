@@ -1,0 +1,312 @@
+import {
+  BackSide, BufferAttribute, BufferGeometry, Color, CubeCamera, CubeRenderTarget, DataArrayTexture, DataUtils, Fog, Group, HalfFloatType,
+  ImageBitmapLoader, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, RepeatWrapping,
+  RGBAFormat, SphereGeometry, SRGBColorSpace, Texture, Vector3, type CubeTexture, type Object3D,
+} from 'three/webgpu';
+import { buildFaces, at, TILE, type Face, type FaceLayout } from '../shared/faces';
+import { evalCube, type ProbeGrid } from '../shared/probes';
+import type { Vec3 } from '../shared/rnm';
+import { roomHash, skyRadiance, type RoomData, type WorldMaterialId } from '../shared/room';
+import type { Sim } from '../sim/sim';
+import { BlobShadows } from './blobShadows';
+import { localLights, PropLight } from './propLight';
+import { lightWithProbes } from './propMaterial';
+import type { PropViews } from './propView';
+import type { View } from './renderer';
+import { ANISOTROPY } from './textures';
+import { createWorldMaterial, worldDebug, type WorldTextures } from './worldMaterial';
+
+const CUBE_SIZE = 128;
+/** The sky seen directly, as a fraction of the light it gives. */
+const SKY_VIEW = 0.135;
+const FOG_COLOR = 0x8f978d;
+
+const SPEC: Record<WorldMaterialId, { f0: number; tint: Vec3; detail: number }> = {
+  brick: { f0: 0.12, tint: [0.9, 0.9, 0.9], detail: 7 },
+  plaster: { f0: 0.1, tint: [1, 1, 1], detail: 8 },
+  floor: { f0: 0.16, tint: [0.95, 1, 1], detail: 9 },
+  ceiling: { f0: 0.05, tint: [1, 1, 1], detail: 8 },
+  plate: { f0: 0.34, tint: [0.95, 1, 0.97], detail: 10 },
+  planks: { f0: 0.1, tint: [1, 0.95, 0.85], detail: 8 },
+  trim: { f0: 0.18, tint: [0.9, 1, 0.92], detail: 9 },
+};
+
+interface BakeMeta {
+  hash: string;
+  width: number;
+  height: number;
+  layers: number;
+  probes: { min: Vec3; step: number; dims: Vec3; valid: string };
+}
+
+/** Everything that draws a baked room: world meshes, cubemaps, probe-lit props, shadows and debug views. */
+export class LitStage {
+  readonly shadows: BlobShadows;
+  private readonly world = new Group();
+  private readonly probeView = new Group();
+  private readonly cubeView = new Group();
+  private readonly propLights: PropLight[] = [];
+  private readonly gunLight: PropLight;
+  private readonly cubes: CubeRenderTarget[] = [];
+
+  static async create(view: View, sim: Sim, room: RoomData, props: PropViews, gun: Object3D): Promise<LitStage> {
+    const layout = buildFaces(room);
+    const materials = [...new Set(layout.faces.map((f) => f.material))];
+    const [bake, detail, ...sets] = await Promise.all([
+      loadBake(room, layout),
+      loadTexture('detail', false),
+      ...materials.map(async (id) => ({
+        id, base: await loadTexture(`${id}_base`, true), normal: await loadTexture(`${id}_normal`, false),
+      })),
+    ]);
+    const textures = Object.fromEntries(sets.map((s) => [s.id, { base: s.base, normal: s.normal, detail }]));
+    return new LitStage(view, sim, room, props, gun, layout, bake, textures);
+  }
+
+  private constructor(
+    private readonly view: View, private readonly sim: Sim, room: RoomData, private readonly props: PropViews, gun: Object3D,
+    layout: FaceLayout, bake: { lightmap: DataArrayTexture; probes: ProbeGrid }, textures: Record<string, WorldTextures>,
+  ) {
+    const { scene, renderer } = view;
+    const air = room.air;
+    const lo = [0, 1, 2].map((i) => Math.min(...air.map((a) => a.min[i])));
+    const hi = [0, 1, 2].map((i) => Math.max(...air.map((a) => a.max[i])));
+    this.shadows = new BlobShadows(
+      new Vector3((lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2), Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2 + 1,
+    );
+
+    const makeCube = (size: number) => new CubeRenderTarget(size, {
+      type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
+    });
+    for (let i = 0; i < room.cubemaps.length; i++) this.cubes.push(makeCube(CUBE_SIZE));
+    const blank = makeCube(4).texture as CubeTexture;
+    const assign: (() => void)[] = [];
+
+    // One mesh per material and cubemap
+    const groups = new Map<string, Face[]>();
+    for (const f of layout.faces) {
+      const c = at(f, f.width / 2, f.height / 2, 0.3);
+      const d = room.cubemaps.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+      const key = `${f.material}|${d.indexOf(Math.min(...d))}`;
+      groups.set(key, [...(groups.get(key) ?? []), f]);
+    }
+    for (const [key, faces] of groups) {
+      const [id, cube] = key.split('|') as [WorldMaterialId, string];
+      const s = SPEC[id];
+      const { material, setCubemap } = createWorldMaterial({
+        textures: textures[id], lightmap: bake.lightmap, cubemap: blank,
+        shadows: this.shadows, detailScale: s.detail, f0: s.f0, tint: s.tint,
+      });
+      this.world.add(new Mesh(worldGeometry(faces, layout), material));
+      assign.push(() => setCubemap(this.cubes[+cube].texture as CubeTexture));
+    }
+    this.world.add(skyDome(room), ...fixtures(room));
+    scene.add(this.world);
+    scene.background = new Color(0);
+    scene.fog = new Fog(FOG_COLOR, 6, 60);
+
+    const lights = localLights(room);
+    const makeLight = () => new PropLight(bake.probes, lights, sim.physics);
+    for (const p of sim.physics.props) {
+      const light = makeLight();
+      this.propLights.push(light);
+      lightWithProbes(props.viewOf(p), light);
+      this.shadows.addCaster(props.viewOf(p));
+    }
+    this.gunLight = makeLight();
+    lightWithProbes(gun, this.gunLight);
+
+    this.captureCubemaps(room, renderer);
+    for (const set of assign) set();
+    this.buildDebugViews(room, bake.probes);
+  }
+
+  /** Render the lit room from each hand-placed point. Reflections are off, so captures do not feed on themselves. */
+  private captureCubemaps(room: RoomData, renderer: View['renderer']): void {
+    const { scene } = this.view;
+    this.props.root.visible = false;
+    worldDebug.specular.value = 0;
+    this.shadows.render(renderer, scene);
+    room.cubemaps.forEach((p, i) => {
+      const cam = new CubeCamera(0.05, 60, this.cubes[i]);
+      cam.position.set(...p);
+      cam.updateMatrixWorld();
+      cam.update(renderer, scene);
+    });
+    worldDebug.specular.value = 1;
+    this.props.root.visible = true;
+  }
+
+  private buildDebugViews(room: RoomData, grid: ProbeGrid): void {
+    const proto = new SphereGeometry(0.07, 12, 8);
+    const pos = proto.attributes.position;
+    const nor = proto.attributes.normal;
+    const count = grid.valid.reduce((a, b) => a + b, 0);
+    const P = new Float32Array(count * pos.count * 3);
+    const C = new Float32Array(count * pos.count * 3);
+    const I = new Uint32Array(count * proto.index!.count);
+    let k = 0;
+    grid.valid.forEach((ok, i) => {
+      if (!ok) return;
+      const g = [i % grid.dims[0], Math.floor(i / grid.dims[0]) % grid.dims[1], Math.floor(i / (grid.dims[0] * grid.dims[1]))];
+      const cube = grid.colors.subarray(i * 18, i * 18 + 18);
+      for (let v = 0; v < pos.count; v++) {
+        const o = (k * pos.count + v) * 3;
+        P.set([0, 1, 2].map((a) => grid.min[a] + g[a] * grid.step + pos.getComponent(v, a)), o);
+        C.set(evalCube(cube, [nor.getX(v), nor.getY(v), nor.getZ(v)]), o);
+      }
+      for (let j = 0; j < proto.index!.count; j++) I[k * proto.index!.count + j] = proto.index!.getX(j) + k * pos.count;
+      k++;
+    });
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(P, 3));
+    g.setAttribute('color', new BufferAttribute(C, 3));
+    g.setIndex(new BufferAttribute(I, 1));
+    this.probeView.add(new Mesh(g, new MeshBasicMaterial({ vertexColors: true, fog: false })));
+
+    room.cubemaps.forEach((p, i) => {
+      const ball = new Mesh(new SphereGeometry(0.22, 32, 20), new MeshBasicMaterial({ envMap: this.cubes[i].texture, fog: false }));
+      ball.position.set(...p);
+      this.cubeView.add(ball);
+    });
+    this.probeView.visible = this.cubeView.visible = false;
+    this.view.scene.add(this.probeView, this.cubeView);
+  }
+
+  /** Handles debug keys 1 to 5. Returns a line for the toast. */
+  toggle(key: 1 | 2 | 3 | 4 | 5): string {
+    const d = worldDebug;
+    const flip = (u: { value: number }) => (u.value = u.value ? 0 : 1);
+    const on = (v: unknown) => (v ? 'on' : 'off');
+    switch (key) {
+      case 1: return `Lightmap only ${on(flip(d.lightmapOnly))}`;
+      case 2: return `Normal maps ${on(!flip(d.normalOff))}`;
+      case 3:
+        d.basisLayer.value = d.basisLayer.value >= 2 ? -1 : d.basisLayer.value + 1;
+        return d.basisLayer.value < 0 ? 'Basis layers off' : `Basis layer ${d.basisLayer.value}`;
+      case 4: return `Probes ${on((this.probeView.visible = !this.probeView.visible))}`;
+      case 5:
+        this.cubeView.visible = !this.cubeView.visible;
+        d.cubemapOnly.value = this.cubeView.visible ? 1 : 0;
+        return `Cubemaps ${on(this.cubeView.visible)}`;
+    }
+  }
+
+  /** Call after prop views have moved, before the main render. */
+  update(dt: number, eye: Vector3): void {
+    this.sim.physics.props.forEach((p, i) => this.propLights[i].update(this.props.viewOf(p).position, dt));
+    this.gunLight.update(eye, dt);
+    this.shadows.render(this.view.renderer, this.view.scene);
+  }
+
+  lightOf(index: number): PropLight {
+    return this.propLights[index];
+  }
+}
+
+async function loadTexture(name: string, color: boolean): Promise<Texture> {
+  const loader = new ImageBitmapLoader();
+  // Alpha carries the specular mask, so the browser must not premultiply. Row 0 is v = 0, so there is no flip.
+  loader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'from-image' });
+  const t = new Texture(await loader.loadAsync(`textures/${name}.png`));
+  t.flipY = false;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.anisotropy = ANISOTROPY;
+  if (color) t.colorSpace = SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+async function loadBake(room: RoomData, layout: FaceLayout): Promise<{ lightmap: DataArrayTexture; probes: ProbeGrid }> {
+  const get = async (ext: string) => {
+    const r = await fetch(`baked/${room.name}.${ext}`);
+    if (!r.ok) throw new Error(`No baked light for "${room.name}". Run: npm run bake ${room.name}`);
+    return r;
+  };
+  const [meta, data] = await Promise.all([
+    get('json').then((r) => r.json() as Promise<BakeMeta>),
+    get('bin').then((r) => r.arrayBuffer()),
+  ]);
+  if (meta.hash !== roomHash(room) || meta.width !== layout.width || meta.height !== layout.height) {
+    throw new Error(`Baked light for "${room.name}" is out of date. Run: npm run bake ${room.name}`);
+  }
+  const half = new Uint16Array(data);
+  const texels = meta.width * meta.height * 4 * meta.layers;
+  const lightmap = new DataArrayTexture(half.subarray(0, texels), meta.width, meta.height, meta.layers);
+  lightmap.format = RGBAFormat;
+  lightmap.type = HalfFloatType;
+  lightmap.minFilter = lightmap.magFilter = LinearFilter;
+  lightmap.needsUpdate = true;
+  const { min, step, dims, valid } = meta.probes;
+  return {
+    lightmap,
+    probes: {
+      min, step, dims,
+      valid: Uint8Array.from(valid, Number),
+      colors: Float32Array.from(half.subarray(texels), (h) => DataUtils.fromHalfFloat(h)),
+    },
+  };
+}
+
+export function worldGeometry(faces: Face[], layout: FaceLayout): BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const tan: number[] = [];
+  const uvs: number[] = [];
+  const lm: number[] = [];
+  const idx: number[] = [];
+  for (const f of faces) {
+    const o = pos.length / 3;
+    for (const [su, sv] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const p = at(f, su * f.width, sv * f.height);
+      pos.push(...p);
+      nor.push(...f.n);
+      tan.push(...f.t);
+      uvs.push((p[0] * f.t[0] + p[1] * f.t[1] + p[2] * f.t[2]) / TILE, (p[0] * f.b[0] + p[1] * f.b[1] + p[2] * f.b[2]) / TILE);
+      lm.push((f.x + 0.5 + su * (f.nu - 1)) / layout.width, (f.y + 0.5 + sv * (f.nv - 1)) / layout.height);
+    }
+    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+  const g = new BufferGeometry();
+  const set = (name: string, data: number[], size: number) => g.setAttribute(name, new BufferAttribute(new Float32Array(data), size));
+  set('position', pos, 3);
+  set('normal', nor, 3);
+  set('frameT', tan, 3);
+  set('uv', uvs, 2);
+  set('lightmapUv', lm, 2);
+  g.setIndex(idx);
+  return g;
+}
+
+function skyDome(room: RoomData): Mesh {
+  const g = new SphereGeometry(50, 32, 24);
+  const p = g.attributes.position;
+  const c = new Float32Array(p.count * 3);
+  const v = new Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    c.set(skyRadiance(room.sky, [v.x, v.y, v.z]).map((x) => x * SKY_VIEW), i * 3);
+  }
+  g.setAttribute('color', new BufferAttribute(c, 3));
+  return new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false }));
+}
+
+/** Simple visible lamps where the light comes from. */
+function fixtures(room: RoomData): Object3D[] {
+  const out: Object3D[] = [];
+  for (const l of room.lights) {
+    if (l.kind === 'point') {
+      const m = new Mesh(new SphereGeometry(0.045, 14, 10), new MeshBasicMaterial({ color: new Color(1, 0.86, 0.6), fog: false }));
+      m.position.set(...l.pos);
+      out.push(m);
+    }
+    if (l.kind === 'area') {
+      const m = new Mesh(new PlaneGeometry(l.edgeU[0], l.edgeV[2]), new MeshBasicMaterial({ color: new Color(0.92, 1, 0.92), fog: false }));
+      m.rotation.x = Math.PI / 2;
+      m.position.set(l.corner[0] + l.edgeU[0] / 2, l.corner[1], l.corner[2] + l.edgeV[2] / 2);
+      out.push(m);
+    }
+  }
+  return out;
+}

@@ -25,6 +25,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f1d; col
 #menu .panel { width: min(440px, calc(100vw - 32px)); padding: 26px 30px 28px; background: #262a27; border: 1px solid #3d433e; }
 #menu h1 { margin: 0; font-size: 24px; font-weight: 600; }
 #menu .sub { margin: 2px 0 18px; color: #9aa094; }
+#menu .sub a { color: #b9d6c8; }
 #menu dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 0 0 22px; }
 #menu dt { color: #b9d6c8; white-space: nowrap; }
 #menu dd { margin: 0; }
