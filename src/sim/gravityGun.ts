@@ -111,7 +111,7 @@ export class GravityGun {
     let bestDist = g.grabRange;
     const to = new Vector3();
     for (const p of this.physics.props) {
-      if (!this.canGrab(p)) continue;
+      if (!p.active || !this.canGrab(p)) continue;
       to.copy(p.pos).sub(eye);
       const d = to.length();
       if (d > bestDist || d < 1e-4) continue;
@@ -149,6 +149,7 @@ export class GravityGun {
     this.nextPull = this.time + g.pullInterval - 1e-6;
     let j = g.pullImpulse;
     if (t.prop.mass < g.pullFullMass) j *= (t.prop.mass + g.pullMassBias) / g.pullFullMass;
+    this.physics.setFree(t.prop);
     const toEye = this.player.eye().sub(t.prop.pos).normalize();
     t.prop.body.applyImpulse(toEye.multiplyScalar(j), true);
     limitSpeed(t.prop);
@@ -159,9 +160,11 @@ export class GravityGun {
 
   grab(prop: Prop): void {
     const b = prop.body;
+    this.physics.setFree(prop);
     this.held = {
       prop,
-      relRot: this.yawRot().invert().multiply(prop.rot),
+      // Blades are always carried flat.
+      relRot: prop.type.blade ? new Quaternion() : this.yawRot().invert().multiply(prop.rot),
       linearDamping: b.linearDamping(),
       angularDamping: b.angularDamping(),
       gravityScale: b.gravityScale(),
@@ -194,7 +197,7 @@ export class GravityGun {
     const limit = degToRad(c.maxPitch);
     const dir = this.player.forward(new Vector3(), clamp(this.player.pitch, -limit, limit));
     const eye = this.player.eye();
-    const r = c.radiusBase + h.prop.extentAlong(dir);
+    const r = c.radiusBase + h.prop.extentAlong(dir) + (h.prop.type.blade ? c.bladeExtra : 0);
     const ray = c.baseDistance + 2 * r;
     const hit = this.physics.ray(eye, dir, ray, true);
     this.blocked = !!hit && hit.distance < ray * 0.5;
@@ -237,7 +240,7 @@ export class GravityGun {
     // Push hard at first, which twists long props through doorways, then lean gently once settled.
     const ease = (h.contactFactor - c.contactFactorMin) / (1 - c.contactFactorMin);
     const press = c.pressSpeed + (c.maxSpeed - c.pressSpeed) * ease;
-    const walls = contacts.filter((t) => !t.collider.parent());
+    const walls = contacts.filter((t) => !this.physics.propOf(t.collider));
     for (const { normal } of walls) {
       const excess = -v.dot(normal) - press;
       if (excess > 0) v.addScaledVector(normal, excess);
@@ -292,7 +295,8 @@ export class GravityGun {
     const max = degToRad(TUNING.launch.maxSpin);
     const spin = () => (this.random() * 2 - 1) * max;
     prop.body.setLinvel(this.player.forward().multiplyScalar(launchSpeed(prop.mass)), true);
-    prop.body.setAngvel({ x: spin(), y: spin(), z: spin() }, true);
+    if (prop.type.blade) prop.body.setAngvel(UP.clone().applyQuaternion(prop.rot).multiplyScalar(degToRad(TUNING.blade.spin)), true);
+    else prop.body.setAngvel({ x: spin(), y: spin(), z: spin() }, true);
     prop.body.enableCcd(true);
     this.readyAt = this.time + TUNING.feedback.cooldown;
     this.emit({ type: 'launch', prop });
@@ -304,15 +308,17 @@ export class GravityGun {
     const dir = this.player.forward();
     const ray = this.physics.ray(eye, dir, c.range);
     const box = this.physics.box(eye, dir, c.boxHalfExtent, c.range);
-    const hit = box?.prop?.grabbable ? box : ray;
+    const canPunt = (p?: Prop | null) => !!p && (p.grabbable || !!p.type.puntable);
+    const hit = canPunt(box?.prop) ? box : ray;
     const prop = hit?.prop;
-    if (!hit || !prop?.grabbable) {
+    if (!hit || !prop || !canPunt(prop)) {
       this.emit({ type: 'dry' });
       return;
     }
     // A box face touches a flat side anywhere in the overlap. The view ray gives the true aim point.
     const point = ray?.prop === prop ? ray.point : hit.point;
     if (dir.y < 0) dir.y *= c.downwardScale;
+    this.physics.setFree(prop);
     const b = prop.body;
     b.applyImpulse(dir.clone().multiplyScalar(c.centerImpulse), true);
     b.applyImpulseAtPoint(dir.multiplyScalar(c.pointImpulsePerKg * Math.min(prop.mass, c.pointMaxMass)), point, true);

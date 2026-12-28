@@ -45,11 +45,17 @@ export class Player {
   jumped = false;
   landedSpeed = 0;
   stepped = false;
+  /** Depth of the feet under water. 0 when dry. */
+  depth = 0;
+  swimming = false;
+  /** Speed when the player last hit the water, for one tick. */
+  splashed = 0;
 
   private eyeHeight = TUNING.player.eye;
   private viewOffset = 0;
   private jumpHeld = false;
   private stride = 0;
+  private hop = 0;
   private readonly body: RAPIER.RigidBody;
   private readonly collider: RAPIER.Collider;
   private shape: RAPIER.Cuboid;
@@ -86,6 +92,9 @@ export class Player {
     this.viewOffset = 0;
     this.groundProp = null;
     this.onGround = false;
+    this.hop = this.depth = 0;
+    this.swimming = false;
+    this.physics.groundProp = null;
     this.body.setTranslation(this.center(), true);
     this.eye(this.currEye);
     this.prevEye.copy(this.currEye);
@@ -97,6 +106,7 @@ export class Player {
     if (this.carriedMass !== null) {
       s = p.walkSpeed + (p.carrySpeedHeavy - p.walkSpeed) * Math.min(this.carriedMass / p.carryMassHeavy, 1);
     }
+    if (this.depth > 0.4) s *= TUNING.water.wadeScale;
     return this.crouched && this.onGround ? s * p.crouchSpeedScale : s;
   }
 
@@ -129,7 +139,15 @@ export class Player {
     this.jumpHeld = input.jump;
 
     const wasGrounded = this.onGround;
-    if (this.onGround) {
+    this.updateWater();
+    if (this.swimming && this.hop <= 0) {
+      this.swim(input);
+    } else if (this.hop > 0) {
+      this.hop -= TICK;
+      const f = this.forward(new Vector3(), 0);
+      this.vel.set(f.x * 2, this.vel.y - TUNING.world.gravity * TICK, f.z * 2);
+      this.slideMove(TICK);
+    } else if (this.onGround) {
       this.vel.y = 0;
       this.applyFriction();
       this.accelerate(wish, wishSpeed, wishSpeed, p.groundAccel);
@@ -140,7 +158,10 @@ export class Player {
       this.slideMove(TICK);
       this.vel.y -= TUNING.world.gravity * TICK * 0.5;
     }
-    this.updateGround(wasGrounded && !this.jumped);
+    if (this.swimming) {
+      this.onGround = false;
+      this.groundProp = this.physics.groundProp = null;
+    } else this.updateGround(wasGrounded && !this.jumped);
     this.applyWeight();
 
     const tau = Math.max(p.crouchTime / 3, 1e-3);
@@ -156,6 +177,53 @@ export class Player {
         this.stepped = true;
       }
     }
+  }
+
+  private updateWater(): void {
+    const s = this.physics.water?.surfaceAt(this.pos.x, this.pos.y, this.pos.z) ?? null;
+    const before = this.depth;
+    this.depth = s === null ? 0 : Math.max(0, s - this.pos.y);
+    this.splashed = before === 0 && this.depth > 0 ? Math.max(0.5, -this.vel.y) : 0;
+    this.swimming = this.depth > TUNING.water.swimDepth;
+    if (this.depth === 0) this.hop = Math.min(this.hop, 0.25);
+  }
+
+  /** Swim where the view points. Jump rises, crouch dives. Without input the player drifts up and floats. */
+  private swim(input: MoveInput): void {
+    const w = TUNING.water;
+    const surface = this.pos.y + this.depth;
+    const above = this.eye().y - surface;
+    const wish = this.forward().multiplyScalar(input.forward);
+    wish.x += Math.cos(this.yaw) * input.right;
+    wish.z -= Math.sin(this.yaw) * input.right;
+    wish.y += Number(input.jump) - Number(input.crouch);
+    const idle = wish.lengthSq() < 1e-4;
+    if (idle && above < 0.05) wish.y = 0.35;
+    if (!idle && wish.lengthSq() > 1) wish.normalize();
+    // The head stays just above the surface.
+    if (above > 0.1) wish.y = Math.min(wish.y, 0);
+
+    this.vel.multiplyScalar(Math.max(0, 1 - w.swimFriction * TICK));
+    const want = wish.multiplyScalar(w.swimSpeed);
+    this.vel.add(want.sub(this.vel).clampLength(0, 14 * TICK));
+    if (above > 0.1) this.vel.y -= TUNING.world.gravity * TICK * Math.min(1, (above - 0.1) * 3);
+
+    const before = this.pos.clone();
+    this.walkMove();
+    const moved = Math.hypot(this.pos.x - before.x, this.pos.z - before.z);
+    if (input.forward > 0 && above > -0.35 && moved < 0.35 * w.swimSpeed * TICK) this.tryHop(surface);
+  }
+
+  /** Climb out over a low edge straight ahead. */
+  private tryHop(surface: number): void {
+    const top = surface + TUNING.water.hopHeight + 0.06;
+    const f = this.forward(new Vector3(), 0);
+    const over = new Vector3(this.pos.x, top, this.pos.z);
+    if (!this.fits(over, this.crouched)) return;
+    over.addScaledVector(f, 0.55);
+    if (!this.fits(over, this.crouched) || !this.sweep(over, new Vector3(0, -TUNING.water.hopHeight - 0.4, 0))) return;
+    this.vel.set(0, Math.sqrt(2 * TUNING.world.gravity * (top - this.pos.y)) + 0.2, 0);
+    this.hop = 0.8;
   }
 
   private center(at = this.pos): Vector3 {
@@ -320,7 +388,7 @@ export class Player {
     this.groundProp = null;
     // Leaving the ground upward (a jump) must not snap back down.
     if (this.vel.y > 0.5 && !stick) {
-      this.physics.groundHandle = -1;
+      this.physics.groundProp = null;
       return;
     }
     const reach = stick ? p.stepHeight : GROUND_PROBE;
@@ -330,11 +398,12 @@ export class Player {
       this.pos.addScaledVector(DOWN, drop);
       if (drop > 0.03) this.viewOffset += drop;
       this.onGround = true;
+      this.hop = 0;
       this.groundProp = hit.prop;
       if (!wasOnGround) this.landedSpeed = fallSpeed;
       this.vel.y = 0;
     }
-    this.physics.groundHandle = this.groundProp?.collider.handle ?? -1;
+    this.physics.groundProp = this.groundProp;
   }
 
   /** The hull carries no solver weight, so press on the supporting prop directly. */

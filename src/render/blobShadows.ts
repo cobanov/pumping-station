@@ -29,18 +29,34 @@ export class BlobShadows {
   private readonly caster = new NodeMaterial();
   private readonly span: number;
 
+  /** Direction of the shadow, and where the map sits now. */
+  private readonly direction: Vector3;
+
   /** @param radius Half-size of the covered square around `center`. */
   constructor(center: Vector3, radius: number, direction = new Vector3(0.28, -1, 0.5).normalize()) {
     this.span = radius * 2;
+    this.direction = direction;
     this.camera = new OrthographicCamera(-radius, radius, radius, -radius, 0.1, 40);
     this.camera.position.copy(center).addScaledVector(direction, -20);
     this.camera.lookAt(center);
     this.camera.updateMatrixWorld();
+    this.center(center);
     this.camera.layers.set(CASTER_LAYER);
     this.dir = uniform(direction);
     // Back faces are the undersides. Red is coverage, green is depth along the shadow direction.
     this.caster.side = BackSide;
     this.caster.fragmentNode = vec4(1, dot(positionWorld, this.dir), 0, 1);
+  }
+
+  /** Move the covered area, in whole texels so shadow edges do not crawl. */
+  center(at: Vector3): void {
+    const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    const up = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    const texel = this.span / SIZE;
+    const snap = (axis: Vector3) => Math.round(at.dot(axis) / texel) * texel;
+    this.camera.position.set(0, 0, 0).addScaledVector(right, snap(right)).addScaledVector(up, snap(up))
+      .addScaledVector(this.direction, at.dot(this.direction) - 20);
+    this.camera.updateMatrixWorld();
   }
 
   addCaster(root: Object3D): void {
@@ -78,8 +94,9 @@ export class BlobShadows {
         const gap = depth.sub(s.g.div(s.r.max(0.001)));
         sum.addAssign(s.r.mul(step(-0.03, gap)).mul(saturate(gap.div(this.fade).oneMinus())));
       }
+      const inside = step(at.x.sub(0.5).abs(), 0.49).mul(step(at.y.sub(0.5).abs(), 0.49));
       const facing = saturate(dot(normal, this.dir).negate().mul(1.5));
-      return sum.div(TAPS).mul(facing).mul(this.strength).oneMinus();
+      return sum.div(TAPS).mul(facing).mul(inside).mul(this.strength).oneMinus();
     })();
   }
 }

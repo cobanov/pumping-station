@@ -34,6 +34,10 @@ src/
     player.ts            Source-style movement
     gravityGun.ts        grab, pull, hold, launch, punt
     prop.ts              prop body, state, interpolation
+    water.ts             buoyancy and drag
+    blades.ts            saw blades that stick in wood and cut drones
+    drones.ts            flying, aiming, shooting, breaking
+    levelLogic.ts        doors, strike plates, sockets, waves, checkpoints, hints
   level/
     propCatalog.ts       prop types
     greybox.ts           milestone 1 room and prop placement
@@ -41,7 +45,8 @@ src/
     yard.ts              milestone 3 outdoor room
     rooms.ts             rooms the baker and game know by name
     loadRoom.ts          colliders and props for a data room
-    station.ts           (M4) the level
+    station.ts           the level: brushes, lights, puzzles, checkpoints
+    carve.ts             cuts doorways and windows out of a wall
   render/
     renderer.ts          WebGPURenderer, WebGL2 fallback, two passes
     worldView.ts         static brushes with planar UVs
@@ -55,6 +60,9 @@ src/
     propMaterial.ts      ambient cube and half-Lambert, TSL
     blobShadows.ts       one soft projected shadow per prop
     decalView.ts         projected decals: lit, or multiplied over the wall
+    levelView.ts         doors, strike plates, sockets, drone shots
+    waterView.ts         murky water with ripples and reflections
+    effects.ts           sparks, smoke, fire, splashes, burn marks
     skybox.ts            canal and far bank at 1/16 scale, drawn first
   shared/                used by the baker and the game
     rnm.ts               basis vectors and tangent frame
@@ -64,6 +72,7 @@ src/
     ground.ts            vertex alpha for blended ground
     noise.ts             tileable noise
     room.ts              room data types
+    level.ts             puzzle, checkpoint and wave data types
   audio/audio.ts         synthesized sound
   ui/                    debug panel, HUD, styles
 tools/

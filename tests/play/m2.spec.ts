@@ -77,7 +77,7 @@ test('close-up of the brick with normal maps on, off and lightmap only', async (
 
 test('menu links to every room', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#menu a')).toHaveCount(3);
+  await expect(page.locator('#menu a')).toHaveCount(4);
   await page.waitForTimeout(1500);
   await page.screenshot({ path: 'shots/m2-menu.png' });
 });

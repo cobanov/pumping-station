@@ -5,7 +5,7 @@ A first-person physics game in three.js, built around a gravity gun. See [docs/P
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Game at http://localhost:5188 (`?webgl` forces the WebGL2 fallback) |
-| `npm run bake yard` | Bake light for a room, `yard` or `lighting` (about 20 s on 10 cores, add `-- --fast` for a 3 s draft) |
+| `npm run bake station` | Bake light for a room: `station`, `yard` or `lighting`. The full level takes about 7 minutes on 10 cores, the small rooms about 20 s. Add `-- --fast` for a draft in under a minute |
 | `npm run textures` | Download the CC0 originals to `assets-src/`, convert them and paint the decals. Needs ImageMagick. Bake again afterwards |
 | `npm test` | Unit tests on the real physics |
 | `npm run play` | Playwright plays the game and saves screenshots to `shots/` |
@@ -13,4 +13,6 @@ A first-person physics game in three.js, built around a gravity gun. See [docs/P
 
 All gameplay numbers are in `src/config/tuning.ts`. Press P in the game to edit them live.
 
-The game opens in the canal yard. `?room=lighting` opens the indoor room and `?room=greybox` the gravity gun room. Changing the brushes or lights in `src/level/` makes the baked light stale, and the game says so until you bake again.
+The game opens the full level, `station`. Your checkpoint is saved in the browser, and R goes back to it. `?checkpoint=0` to `?checkpoint=5` start at the yard, pump hall, basin, cell room, workshop or arena. The smaller test rooms are `?room=yard`, `?room=lighting` and `?room=greybox`.
+
+Changing the brushes or lights in `src/level/` makes the baked light stale, and the game says so until you bake again.

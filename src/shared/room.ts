@@ -1,3 +1,4 @@
+import type { LevelData } from './level.ts';
 import type { Vec3 } from './rnm.ts';
 
 /**
@@ -54,6 +55,8 @@ export interface RoomData {
   air: { min: Vec3; max: Vec3 }[];
   probes: { min: Vec3; max: Vec3; step: number };
   cubemaps: Vec3[];
+  /** Walls around each cubemap, so reflections line up with the room. Null outdoors. */
+  cubeBoxes?: ({ min: Vec3; max: Vec3 } | null)[];
   spawn: { pos: Vec3; yaw: number };
   props: { id: string; pos: Vec3; yaw?: number }[];
   decals?: RoomDecal[];
@@ -64,6 +67,8 @@ export interface RoomData {
   skyView: number;
   /** Brightness of the lightmap debug views. Defaults to 0.5. */
   debugExposure?: number;
+  /** Puzzles, doors, checkpoints and fights. */
+  level?: LevelData;
 }
 
 export const DEFAULT_LUXEL = 0.2;

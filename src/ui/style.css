@@ -20,6 +20,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f1d; col
 #readout { position: fixed; left: 14px; top: 12px; margin: 0; padding: 8px 10px; background: rgba(20, 24, 22, .72); font: 12px/1.5 ui-monospace, Menlo, monospace; display: none; pointer-events: none; }
 #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 6px 12px; background: rgba(20, 24, 22, .72); opacity: 0; transition: opacity .2s; pointer-events: none; }
 
+#water, #hurt, #fade { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
+#water { background: radial-gradient(ellipse at center, rgba(40, 62, 42, .14), rgba(12, 24, 15, .6)); }
+#hurt { background: radial-gradient(ellipse at center, rgba(120, 20, 10, 0) 45%, rgba(120, 20, 10, .75)); }
+#fade { background: #100c0a; }
+#hint { position: fixed; left: 50%; top: 26px; transform: translateX(-50%); width: max-content; max-width: min(480px, calc(100vw - 40px)); padding: 9px 16px; background: rgba(20, 24, 22, .72); font-size: 16px; text-align: center; text-wrap: balance; opacity: 0; transition: opacity .3s; pointer-events: none; }
+#banner { position: fixed; left: 50%; top: 20%; transform: translateX(-50%); font-size: 26px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); opacity: 0; transition: opacity .35s; pointer-events: none; }
+#health { position: fixed; left: 22px; bottom: 20px; display: none; align-items: center; gap: 10px; padding: 7px 12px; background: rgba(20, 24, 22, .6); pointer-events: none; }
+#health b { min-width: 34px; font: 600 22px/1 "Helvetica Neue", Arial, sans-serif; font-variant-numeric: tabular-nums; text-align: right; }
+#health span { width: 110px; height: 8px; background: rgba(0, 0, 0, .45); }
+#health i { display: block; height: 100%; background: #b9d6c8; }
+#health.low b { color: #f08a6c; }
+#health.low i { background: #e06a4a; }
+
 #menu { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(18, 21, 19, .62); }
 #menu.hidden { display: none; }
 #menu .panel { width: min(440px, calc(100vw - 32px)); padding: 26px 30px 28px; background: #262a27; border: 1px solid #3d433e; }
@@ -32,4 +45,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f1d; col
 #menu button { width: 100%; padding: 11px; border: 0; background: #a9bfb2; color: #1a1e1b; font: 600 15px inherit; font-family: inherit; cursor: pointer; }
 #menu button:hover { background: #c0d3c7; }
 #menu button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#menu button.plain { margin-top: 8px; background: #3a403b; color: #d9dacb; font-weight: 400; }
+#menu button.plain:hover { background: #474e48; }
+#menu .rooms { margin: 16px 0 0; font-size: 13px; color: #9aa094; }
+#menu .rooms a { color: #b9d6c8; }
 .lil-gui.lil-root { max-height: 100vh; z-index: 5; }

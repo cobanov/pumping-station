@@ -29,6 +29,8 @@ export const TUNING = {
     angularDamping: 10,
     baseDistance: 0.61,
     radiusBase: 0.575,
+    /** Blades are wide and flat, so they are carried further out to keep the view clear. */
+    bladeExtra: 0.45,
     blockedScale: 0.5,
     maxPitch: 75,
     contactFactorMin: 0.1,
@@ -95,6 +97,61 @@ export const TUNING = {
     minGroundNormal: 0.7,
     pushForce: 1400,
     blockStepMass: 35,
+    health: 100,
+    // Health comes back slowly once nothing has hit you for a while.
+    regenDelay: 6,
+    regenRate: 6,
+    respawnTime: 1.8,
+  },
+
+  water: {
+    density: 1000,
+    drag: 2.2,
+    /** Extra vertical drag per displaced mass over own mass. */
+    heaveDrag: 6,
+    spinDrag: 3,
+    // Deeper than this and the player swims.
+    swimDepth: 1.15,
+    swimSpeed: 3.6,
+    swimFriction: 3,
+    wadeScale: 0.75,
+    // Highest ledge above the surface that a swimmer can climb.
+    hopHeight: 0.55,
+  },
+
+  blade: {
+    stickSpeed: 12,
+    stickDepth: 0.4,
+    spin: 1500,
+  },
+
+  explosion: {
+    radius: 5.5,
+    damage: 140,
+    playerDamage: 65,
+    push: 17,
+    pushMass: 60,
+    playerPush: 9,
+    // Change of speed that sets a drum off.
+    triggerSpeed: 9,
+  },
+
+  drone: {
+    health: 60,
+    speed: 5,
+    accel: 16,
+    distance: 6.5,
+    height: 1.9,
+    // Damage per m/s of sudden speed change above the safe amount.
+    safeKnock: 5,
+    knockDamage: 7,
+    stunTime: 1.4,
+    chargeTime: 0.75,
+    shotGap: 2.6,
+    shotSpeed: 14,
+    shotDamage: 9,
+    // How many may line up a shot at once.
+    maxShooters: 2,
   },
 };
 

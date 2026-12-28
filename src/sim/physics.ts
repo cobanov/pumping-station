@@ -3,6 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import { SURFACES, type Surface } from '../config/surfaces';
 import { TICK, TUNING } from '../config/tuning';
 import { Prop, type PropType } from './prop';
+import type { Water } from './water';
 
 export { RAPIER };
 
@@ -18,6 +19,7 @@ export interface ContactForce {
   prop: Prop;
   other: Prop | null;
   otherSurface: Surface;
+  otherCollider: RAPIER.Collider;
   impulse: number;
 }
 
@@ -36,7 +38,8 @@ export class Physics {
   /** Collider handles the player passes through: the held prop, and released props that still overlap. */
   readonly ghosts = new Set<number>();
   /** The prop under the player's feet. Its weight is applied by hand, so the solver skips the pair. */
-  groundHandle = -1;
+  groundProp: Prop | null = null;
+  water: Water | null = null;
 
   private readonly byCollider = new Map<number, Prop>();
   private readonly staticSurface = new Map<number, Surface>();
@@ -47,7 +50,7 @@ export class Physics {
   private readonly hooks: RAPIER.PhysicsHooks = {
     filterContactPair: (a, b) => {
       const other = a === this.playerHandle ? b : a;
-      if (other === this.groundHandle || this.ghosts.has(other)) return null;
+      if (this.ghosts.has(other) || (this.groundProp && this.byCollider.get(other) === this.groundProp)) return null;
       return RAPIER.SolverFlags.COMPUTE_IMPULSE;
     },
     filterIntersectionPair: () => true,
@@ -91,7 +94,34 @@ export class Physics {
     const prop = new Prop(this.props.length, type, body, collider, grabbable);
     this.props.push(prop);
     this.byCollider.set(collider.handle, prop);
+    for (const { half, at } of type.extra ?? []) {
+      const c = this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(...half).setTranslation(...at).setDensity(0).setFriction(surface.friction).setRestitution(0), body,
+      );
+      this.byCollider.set(c.handle, prop);
+    }
     return prop;
+  }
+
+  setActive(prop: Prop, active: boolean): void {
+    if (!active) this.setFree(prop);
+    prop.active = active;
+    prop.body.setEnabled(active);
+  }
+
+  /** Nail a prop in place where it is. */
+  setFixed(prop: Prop): void {
+    prop.fixed = true;
+    prop.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+  }
+
+  /** Undo setFixed(), or pull a blade out of another prop. */
+  setFree(prop: Prop): void {
+    if (prop.joint) this.world.removeImpulseJoint(prop.joint, true);
+    prop.joint = null;
+    if (!prop.fixed) return;
+    prop.fixed = false;
+    prop.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
   }
 
   setPlayerCollider(c: RAPIER.Collider): void {
@@ -110,7 +140,7 @@ export class Physics {
   step(onForce: (f: ContactForce) => void): void {
     this.world.gravity.y = -TUNING.world.gravity;
     this.world.step(this.events, this.hooks);
-    for (const p of this.props) p.sync();
+    for (const p of this.props) if (p.active) p.sync();
     this.events.drainContactForceEvents((e) => {
       const impulse = e.totalForceMagnitude() * TICK;
       const a = this.world.getCollider(e.collider1());
@@ -118,8 +148,8 @@ export class Physics {
       if (!a || !b) return;
       const pa = this.propOf(a);
       const pb = this.propOf(b);
-      if (pa) onForce({ prop: pa, other: pb, otherSurface: this.surfaceOf(b), impulse });
-      else if (pb) onForce({ prop: pb, other: null, otherSurface: this.surfaceOf(a), impulse });
+      if (pa) onForce({ prop: pa, other: pb, otherSurface: this.surfaceOf(b), otherCollider: b, impulse });
+      else if (pb) onForce({ prop: pb, other: null, otherSurface: this.surfaceOf(a), otherCollider: a, impulse });
     });
   }
 

@@ -55,13 +55,15 @@ export const at = (f: Face, u: number, v: number, lift = 0): Vec3 => [
 
 /** Visible if any point just off the surface is inside the bounds and in open air. */
 function visible(room: RoomData, f: Face): boolean {
+  const [a, c] = [at(f, 0, 0, 0.002), at(f, f.width, f.height, 0.002)];
+  const near = room.brushes.filter((b) => b.min.every((m, i) => m < Math.max(a[i], c[i]) && b.max[i] > Math.min(a[i], c[i])));
   const nu = Math.max(3, Math.ceil(f.width / 0.1));
   const nv = Math.max(3, Math.ceil(f.height / 0.1));
   for (let j = 0; j < nv; j++) {
     for (let i = 0; i < nu; i++) {
       const p = at(f, ((i + 0.5) / nu) * f.width, ((j + 0.5) / nv) * f.height, 0.002);
       if (!inAir(room, p)) continue;
-      if (!room.brushes.some((b) => insideBrush(b, p))) return true;
+      if (!near.some((b) => insideBrush(b, p))) return true;
     }
   }
   return false;

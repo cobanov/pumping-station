@@ -6,6 +6,10 @@ import { pointFalloff, type RoomData } from '../shared/room';
 export const LIGHT_SLOTS = 4;
 /** Seconds for ambient and shadowing to catch up when a prop moves. */
 const SMOOTH = 0.18;
+/** Seconds without moving before a prop counts as settled. */
+const REST = 1.2;
+/** Lights weaker than this are not worth a ray. */
+const FAINT = 0.008;
 
 interface LocalLight {
   /** xyz is a position when w is 1, or the direction toward the light when w is 0. */
@@ -34,12 +38,21 @@ export class PropLight {
   private readonly current = new Float32Array(18);
   private readonly wanted = new Float32Array(18);
   private started = false;
+  private readonly last = new Vector3(Infinity);
+  private still = 0;
 
   constructor(private readonly grid: ProbeGrid, private readonly lights: LocalLight[], private readonly physics: Physics) {
     this.seen = lights.map(() => 0);
   }
 
   update(p: Vector3, dt: number): void {
+    // Once a prop has settled its light only needs an occasional look, for doors that open nearby.
+    this.still = this.last.distanceToSquared(p) > 1e-6 ? 0 : this.still + dt;
+    this.last.copy(p);
+    if (this.still > REST) {
+      if (this.still < REST + 1) return;
+      this.still = REST - 0.3;
+    }
     const k = this.started ? 1 - Math.exp(-dt / SMOOTH) : 1;
     this.started = true;
     sampleProbes(this.grid, [p.x, p.y, p.z], this.wanted);
@@ -52,10 +65,10 @@ export class PropLight {
       if (!far) dir.sub(p);
       const dist = far ? 60 : dir.length();
       dir.normalize();
-      const clear = this.physics.ray(p, dir, dist, true) === null ? 1 : 0;
+      const bright = (far ? 1 : pointFalloff(dist * dist)) * Math.max(l.color.x, l.color.y, l.color.z);
+      const clear = bright > FAINT && this.physics.ray(p, dir, dist, true) === null ? 1 : 0;
       this.seen[i] += (clear - this.seen[i]) * k;
-      const reach = far ? 1 : pointFalloff(dist * dist);
-      return { l, i, power: this.seen[i] * reach * Math.max(l.color.x, l.color.y, l.color.z) };
+      return { l, i, power: this.seen[i] * bright };
     });
     ranked.sort((a, b) => b.power - a.power);
     this.slots.forEach((s, i) => {

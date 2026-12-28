@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, Color, ConeGeometry, CubeCamera, CubeRenderTarget, DataArrayTexture, DataUtils, DoubleSide, Fog, Group, HalfFloatType,
+  BoxGeometry,  BufferAttribute, BufferGeometry, Color, ConeGeometry, CubeCamera, CubeRenderTarget, DataArrayTexture, DataUtils, DoubleSide, Fog, Group, HalfFloatType,
   ImageBitmapLoader, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, RepeatWrapping,
   RGBAFormat, SphereGeometry, SRGBColorSpace, Texture, Vector3, type CubeTexture, type Object3D,
 } from 'three/webgpu';
@@ -10,6 +10,8 @@ import { dot, type Vec3 } from '../shared/rnm';
 import { roomHash, type DecalId, type RoomData, type WorldMaterialId } from '../shared/room';
 import type { Sim } from '../sim/sim';
 import { BlobShadows } from './blobShadows';
+import { LevelView } from './levelView';
+import { WaterView } from './waterView';
 import { DecalViews, loadDecalTextures } from './decalView';
 import { localLights, PropLight } from './propLight';
 import { lightWithProbes } from './propMaterial';
@@ -20,6 +22,8 @@ import { ANISOTROPY } from './textures';
 import { createWorldMaterial, worldDebug, type WorldTextures } from './worldMaterial';
 
 const CUBE_SIZE = 128;
+/** Larger rooms move the shadow map with the player. */
+const SHADOW_RADIUS = 14;
 
 const SPEC: Record<WorldMaterialId, { f0: number; tint: Vec3; detail: number }> = {
   brick: { f0: 0.12, tint: [0.9, 0.9, 0.9], detail: 7 },
@@ -47,6 +51,7 @@ interface BakeMeta {
 /** Everything that draws a baked room: world meshes, cubemaps, probe-lit props, shadows and debug views. */
 export class LitStage {
   readonly shadows: BlobShadows;
+  underwater = false;
   private readonly world = new Group();
   private readonly decals: DecalViews;
   private readonly skybox: Skybox;
@@ -55,6 +60,12 @@ export class LitStage {
   private readonly propLights: PropLight[] = [];
   private readonly gunLight: PropLight;
   private readonly cubes: CubeRenderTarget[] = [];
+  private readonly followEye: boolean;
+  private readonly waters: WaterView[] = [];
+  private readonly levelView: LevelView | null;
+  private readonly fog: Fog;
+  private readonly probes: ProbeGrid;
+  private probesBuilt = false;
 
   static async create(view: View, sim: Sim, room: RoomData, props: PropViews, gun: Object3D): Promise<LitStage> {
     const layout = buildFaces(room);
@@ -74,18 +85,19 @@ export class LitStage {
   }
 
   private constructor(
-    private readonly view: View, private readonly sim: Sim, room: RoomData, private readonly props: PropViews, gun: Object3D,
+    private readonly view: View, private readonly sim: Sim, private readonly room: RoomData, private readonly props: PropViews, gun: Object3D,
     layout: FaceLayout, bake: { lightmap: DataArrayTexture; probes: ProbeGrid }, textures: Record<string, WorldTextures>,
     average: Record<string, Vec3>, decalTextures: Map<DecalId, Texture>,
   ) {
     const { scene, renderer } = view;
     worldDebug.exposure.value = room.debugExposure ?? 0.5;
+    this.probes = bake.probes;
     const air = room.air;
     const lo = [0, 1, 2].map((i) => Math.min(...air.map((a) => a.min[i])));
     const hi = [0, 1, 2].map((i) => Math.max(...air.map((a) => a.max[i])));
-    this.shadows = new BlobShadows(
-      new Vector3((lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2), Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2 + 1,
-    );
+    const radius = Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2 + 1;
+    this.followEye = radius > SHADOW_RADIUS;
+    this.shadows = new BlobShadows(new Vector3((lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2), Math.min(radius, SHADOW_RADIUS));
 
     const makeCube = (size: number) => new CubeRenderTarget(size, {
       type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
@@ -104,9 +116,11 @@ export class LitStage {
     }
     for (const [key, faces] of groups) {
       const [id, cube, second] = key.split('|') as [WorldMaterialId, string, WorldMaterialId | ''];
+      const walls = room.cubeBoxes?.[+cube];
       const s = SPEC[id];
       const { material, setCubemap } = createWorldMaterial({
         textures: textures[id], lightmap: bake.lightmap, cubemap: blank,
+        cubeRoom: walls ? { pos: room.cubemaps[+cube], ...walls } : undefined,
         shadows: this.shadows, detailScale: s.detail, f0: s.f0, tint: s.tint,
         second: second ? { textures: textures[second], average: average[id].reduce((a, b) => a + b, 0) / 3 } : undefined,
       });
@@ -118,7 +132,8 @@ export class LitStage {
     this.world.add(this.decals.root);
     scene.add(this.world);
     scene.background = null;
-    scene.fog = new Fog(new Color(...room.fog.color), room.fog.near, room.fog.far);
+    this.fog = new Fog(new Color(...room.fog.color), room.fog.near, room.fog.far);
+    scene.fog = this.fog;
     this.skybox = new Skybox(room, textures);
     view.backdrop = this.skybox;
 
@@ -133,9 +148,20 @@ export class LitStage {
     this.gunLight = makeLight();
     lightWithProbes(gun, this.gunLight);
 
+    this.levelView = sim.level && new LevelView(sim.level, sim.drones, textures, makeLight);
+    if (this.levelView) scene.add(this.levelView.root);
+    this.levelView?.update(0, 1);
+
     this.captureCubemaps(room, renderer);
     for (const set of assign) set();
-    this.buildDebugViews(room, bake.probes);
+    for (const w of room.level?.water ?? []) {
+      const at = [(w.min[0] + w.max[0]) / 2, w.max[1] + 1.5, (w.min[2] + w.max[2]) / 2];
+      const d = room.cubemaps.map((p) => Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]));
+      const v = new WaterView(w, this.cubes[d.indexOf(Math.min(...d))].texture as CubeTexture, makeLight());
+      this.waters.push(v);
+      scene.add(v.mesh);
+    }
+    this.cubeBalls();
   }
 
   /** Render the lit room from each hand-placed point. Reflections are off, so captures do not feed on themselves. */
@@ -157,7 +183,19 @@ export class LitStage {
     this.props.root.visible = true;
   }
 
-  private buildDebugViews(room: RoomData, grid: ProbeGrid): void {
+  private cubeBalls(): void {
+    this.room.cubemaps.forEach((p, i) => {
+      const ball = new Mesh(new SphereGeometry(0.22, 32, 20), new MeshBasicMaterial({ envMap: this.cubes[i].texture, fog: false }));
+      ball.position.set(...p);
+      this.cubeView.add(ball);
+    });
+    this.probeView.visible = this.cubeView.visible = false;
+    this.view.scene.add(this.probeView, this.cubeView);
+  }
+
+  /** Built on first use: a whole level has thousands of probes. */
+  private buildProbeView(grid: ProbeGrid): void {
+    this.probesBuilt = true;
     const proto = new SphereGeometry(0.07, 12, 8);
     const pos = proto.attributes.position;
     const nor = proto.attributes.normal;
@@ -183,14 +221,6 @@ export class LitStage {
     g.setAttribute('color', new BufferAttribute(C, 3));
     g.setIndex(new BufferAttribute(I, 1));
     this.probeView.add(new Mesh(g, new MeshBasicMaterial({ vertexColors: true, fog: false })));
-
-    room.cubemaps.forEach((p, i) => {
-      const ball = new Mesh(new SphereGeometry(0.22, 32, 20), new MeshBasicMaterial({ envMap: this.cubes[i].texture, fog: false }));
-      ball.position.set(...p);
-      this.cubeView.add(ball);
-    });
-    this.probeView.visible = this.cubeView.visible = false;
-    this.view.scene.add(this.probeView, this.cubeView);
   }
 
   /** Handles debug keys 1 to 5. Returns a line for the toast. */
@@ -204,7 +234,9 @@ export class LitStage {
       case 3:
         d.basisLayer.value = d.basisLayer.value >= 2 ? -1 : d.basisLayer.value + 1;
         return d.basisLayer.value < 0 ? 'Basis layers off' : `Basis layer ${d.basisLayer.value}`;
-      case 4: return `Probes ${on((this.probeView.visible = !this.probeView.visible))}`;
+      case 4:
+        if (!this.probesBuilt) this.buildProbeView(this.probes);
+        return `Probes ${on((this.probeView.visible = !this.probeView.visible))}`;
       case 5:
         this.cubeView.visible = !this.cubeView.visible;
         d.cubemapOnly.value = this.cubeView.visible ? 1 : 0;
@@ -213,8 +245,20 @@ export class LitStage {
   }
 
   /** Call after prop views have moved, before the main render. */
-  update(dt: number, eye: Vector3): void {
-    this.sim.physics.props.forEach((p, i) => this.propLights[i].update(this.props.viewOf(p).position, dt));
+  update(dt: number, eye: Vector3, alpha: number): void {
+    this.sim.physics.props.forEach((p, i) => p.active && this.propLights[i].update(this.props.viewOf(p).position, dt));
+    this.levelView?.update(dt, alpha);
+    for (const w of this.waters) w.update(dt);
+    if (this.followEye) this.shadows.center(eye);
+
+    // Underwater the view closes in and turns green
+    const surface = this.sim.physics.water?.surfaceAt(eye.x, eye.y, eye.z) ?? null;
+    this.underwater = surface !== null && eye.y < surface;
+    const { fog } = this.room;
+    if (this.underwater) this.fog.color.setRGB(0.05, 0.075, 0.05);
+    else this.fog.color.setRGB(...fog.color);
+    this.fog.near = this.underwater ? 0 : fog.near;
+    this.fog.far = this.underwater ? 11 : fog.far;
     this.gunLight.update(eye, dt);
     this.shadows.render(this.view.renderer, this.view.scene);
   }
@@ -330,7 +374,9 @@ function fixtures(room: RoomData): Object3D[] {
       const m = new Mesh(new PlaneGeometry(l.edgeU[0], l.edgeV[2]), new MeshBasicMaterial({ color: new Color(0.92, 1, 0.92), fog: false }));
       m.rotation.x = Math.PI / 2;
       m.position.set(l.corner[0] + l.edgeU[0] / 2, l.corner[1], l.corner[2] + l.edgeV[2] / 2);
-      out.push(m);
+      const tray = new Mesh(new BoxGeometry(l.edgeU[0] + 0.12, 0.07, l.edgeV[2] + 0.12), new MeshBasicMaterial({ color: new Color(0.06, 0.07, 0.062) }));
+      tray.position.copy(m.position).setY(l.corner[1] + 0.037);
+      out.push(m, tray);
     }
   }
   return out;

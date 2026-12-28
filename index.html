@@ -9,28 +9,36 @@
   </head>
   <body>
     <canvas id="view"></canvas>
+    <div id="water"></div>
+    <div id="hurt"></div>
     <div id="flash"></div>
     <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
     <div id="toast"></div>
+    <div id="hint"></div>
+    <div id="banner"></div>
+    <div id="health"><b></b><span><i></i></span></div>
+    <div id="fade"></div>
     <pre id="readout"></pre>
     <div id="menu">
       <div class="panel">
         <h1>Pumping Station</h1>
-        <p class="sub">Test rooms: <a href="?room=yard">canal yard</a>, <a href="?room=lighting">baked lighting</a> or <a href="?room=greybox">greybox</a></p>
+        <p class="sub" id="story">Get through the station and out to the landing on the far side.</p>
         <dl>
           <dt>W A S D</dt><dd>move</dd>
           <dt>Shift</dt><dd>sprint (not while carrying)</dd>
-          <dt>Space</dt><dd>jump</dd>
-          <dt>Ctrl or C</dt><dd>crouch</dd>
+          <dt>Space</dt><dd>jump, swim up</dd>
+          <dt>Ctrl or C</dt><dd>crouch, dive</dd>
           <dt>Right mouse</dt><dd>hold to pull, grab in range, press again to drop</dd>
           <dt>Left mouse</dt><dd>launch what you hold, or punt</dd>
-          <dt>R</dt><dd>reset the props</dd>
+          <dt>R</dt><dd>restart from the last checkpoint</dd>
           <dt>1 / 2 / 3</dt><dd>lightmap only / normal maps off / one basis layer</dd>
           <dt>4 / 5</dt><dd>light probes / cubemaps</dd>
           <dt>6 / 7</dt><dd>show colliders / gun target and error</dd>
           <dt>` or P</dt><dd>tuning panel (frees the mouse)</dd>
         </dl>
         <button id="start">Click to play</button>
+        <button id="again" class="plain" hidden>Start from the beginning</button>
+        <p class="rooms">Test rooms: <a href="?room=yard">yard</a>, <a href="?room=lighting">baked lighting</a>, <a href="?room=greybox">greybox</a>, <a href="?">full level</a></p>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

@@ -5,6 +5,9 @@ import type { Prop, PropType } from '../sim/prop';
 import type { Sim } from '../sim/sim';
 import { PROPS, type PropId } from './propCatalog';
 
+/** Props that need the full level around them. */
+const LEVEL_ONLY = new Set<PropId>(['drone', 'cell', 'explosive', 'seesaw', 'lift']);
+
 export type BrushMaterial = 'floor' | 'wall' | 'trim' | 'accent';
 
 /** One solid box. The renderer builds planar-mapped faces from the same data as the collider. */
@@ -70,7 +73,7 @@ export function buildGreybox(sim: Sim): Level {
 
   // Mass row on a plinth along the south wall
   brush([-12, 0, 7.4], [12.2, 0.5, 8.8], 'trim');
-  const row = Object.keys(PROPS) as PropId[];
+  const row = (Object.keys(PROPS) as PropId[]).filter((id) => !LEVEL_ONLY.has(id));
   row.forEach((id, i) => {
     const type: PropType = PROPS[id];
     const x = -11.3 + i * 1.42;

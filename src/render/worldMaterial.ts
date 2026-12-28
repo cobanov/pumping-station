@@ -1,10 +1,10 @@
 import type { CubeTexture, DataArrayTexture, Texture } from 'three/webgpu';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import {
-  attribute, cameraPosition, cross, cubeTexture, dot, float, Fn, mix, normalize, normalWorldGeometry, positionWorld,
+  attribute, cameraPosition, clamp, cross, cubeTexture, dot, float, Fn, max as tslMax, min as tslMin, mix, normalize, normalWorldGeometry, positionWorld,
   reflect, saturate, select, smoothstep, texture, uniform, uv, vec3, vec4,
 } from 'three/tsl';
-import { LAYER_BASIS, LAYER_FLAT, RNM_BASIS } from '../shared/rnm';
+import { LAYER_BASIS, LAYER_FLAT, RNM_BASIS, type Vec3 } from '../shared/rnm';
 import type { BlobShadows } from './blobShadows';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -20,6 +20,13 @@ export const rnmDiffuse = Fn(([n, l0, l1, l2]: N[]) => {
   w.assign(w.mul(w));
   return l0.mul(w.x).add(l1.mul(w.y)).add(l2.mul(w.z)).div(w.x.add(w.y).add(w.z));
 });
+
+/** Direction from the cubemap's position to where a reflected ray meets the walls. */
+function toWalls(R: N, { pos, min, max }: { pos: Vec3; min: Vec3; max: Vec3 }): N {
+  const p: N = clamp(positionWorld, vec3(...min), vec3(...max)).toVar();
+  const far: N = tslMax(vec3(...max).sub(p).div(R), vec3(...min).sub(p).div(R)).toVar();
+  return p.add(R.mul(tslMin(far.x, far.y, far.z))).sub(vec3(...pos));
+}
 
 /** Debug switches shared by every world material. */
 export const worldDebug = {
@@ -56,6 +63,8 @@ export interface WorldMaterialOptions {
   lightmap: DataArrayTexture;
   /** Placeholder until setCubemap() is called. */
   cubemap: CubeTexture;
+  /** Where the cubemap was taken and the walls around it. Without it reflections are infinitely far away. */
+  cubeRoom?: { pos: Vec3; min: Vec3; max: Vec3 };
   shadows: BlobShadows;
   /** Detail tiles per base tile. */
   detailScale: number;
@@ -106,7 +115,7 @@ export function createWorldMaterial(o: WorldMaterialOptions): WorldMaterial {
 
   const V: N = normalize(cameraPosition.sub(positionWorld));
   const R = reflect(V.negate(), Nw);
-  const envNode: N = cubeTexture(o.cubemap, R);
+  const envNode: N = cubeTexture(o.cubemap, o.cubeRoom ? toWalls(R, o.cubeRoom) : R);
   const env: N = envNode.level(1).rgb;
   const fresnel = mix(float(o.f0), float(1), saturate(dot(Nw, V)).oneMinus().pow(5));
   const specular = env.mul(normalSample.a).mul(vec3(...o.tint)).mul(fresnel).mul(d.specular);

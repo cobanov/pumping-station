@@ -6,18 +6,20 @@ import { buildGreybox } from './level/greybox';
 import { loadRoom } from './level/loadRoom';
 import { ROOMS } from './level/rooms';
 import { DebugDraw } from './render/debugDraw';
+import { Effects } from './render/effects';
 import { GunView } from './render/gunView';
 import { LitStage } from './render/litStage';
 import { PropViews } from './render/propView';
 import { View } from './render/renderer';
 import { buildWorldView } from './render/worldView';
 import { initPhysics } from './sim/physics';
-import { Sim } from './sim/sim';
+import { Sim, type SimEvent } from './sim/sim';
 import { DebugPanel } from './ui/debugPanel';
 import { Hud } from './ui/hud';
 
 /** Longest catch-up after a stall. Beyond this the game slows down instead of spiraling. */
 const MAX_FRAME = 0.1;
+const SAVE_KEY = 'pumping-station.checkpoint';
 
 async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -27,16 +29,23 @@ async function main(): Promise<void> {
 
   await initPhysics();
   const sim = new Sim();
-  const room = ROOMS[params.get('room') ?? 'yard'];
+  const room = ROOMS[params.get('room') ?? 'station'];
   const greybox = room ? null : buildGreybox(sim);
   if (room) loadRoom(sim, room);
+  const { level } = sim;
+  if (level) {
+    const saved = Number(params.get('checkpoint') ?? (automated ? 0 : localStorage.getItem(SAVE_KEY)));
+    sim.restart(saved > 0 && saved < level.data.checkpoints.length ? saved : 0);
+    sim.drainEvents();
+  }
 
   const view = new View(canvas, params.has('webgl'), !room);
   await view.init();
   const props = new PropViews(sim.physics.props);
   const gunView = new GunView();
   const debug = new DebugDraw();
-  view.scene.add(props.root, debug.root);
+  const effects = new Effects();
+  view.scene.add(props.root, debug.root, effects.root);
   view.gunMount.add(gunView.root);
   if (greybox) view.scene.add(buildWorldView(greybox));
   props.update(1);
@@ -45,7 +54,12 @@ async function main(): Promise<void> {
   const audio = new GameAudio();
   const hud = new Hud();
   const input = new Input(canvas, automated, () => syncMenu());
-  const panel = new DebugPanel(input, () => sim.resetProps());
+  const reset = () => {
+    if (level) sim.restart(level.checkpoint);
+    else sim.resetProps();
+    hud.toast(level ? 'Back to the checkpoint' : 'Props reset');
+  };
+  const panel = new DebugPanel(input, reset);
   const running = () => input.active || panel.open;
   const syncMenu = () => menu.classList.toggle('hidden', running());
 
@@ -56,10 +70,19 @@ async function main(): Promise<void> {
   };
   document.getElementById('start')!.addEventListener('click', start);
   canvas.addEventListener('mousedown', () => audio.unlock());
-  input.bind('KeyR', () => {
-    sim.resetProps();
-    hud.toast('Props reset');
-  });
+  input.bind('KeyR', reset);
+  if (!level) document.getElementById('story')!.textContent = 'Test room';
+  else if (level.checkpoint > 0) {
+    document.getElementById('start')!.textContent = `Continue from the ${level.data.checkpoints[level.checkpoint].name.toLowerCase()}`;
+    const again = document.getElementById('again') as HTMLButtonElement;
+    again.hidden = false;
+    again.addEventListener('click', () => {
+      sim.restart(0);
+      localStorage.removeItem(SAVE_KEY);
+      again.hidden = true;
+      start();
+    });
+  }
   for (const n of [1, 2, 3, 4, 5] as const) {
     input.bind(`Digit${n}`, () => hud.toast(stage?.toggle(n) ?? 'This view needs a baked room'));
   }
@@ -89,10 +112,63 @@ async function main(): Promise<void> {
   let last = performance.now();
   let frames = 0;
 
+  const down = new Vector3(0, -1, 0);
+  /** The canal side of the building is open air. */
+  const indoors = (p: Vector3) => !!level && p.z > 4;
+  let clock = 0;
+  let smokeAt = 0;
+  /** Pictures and text for things that happened in the sim. */
+  const show = (e: SimEvent) => {
+    switch (e.type) {
+      case 'impact': {
+        const at = e.prop.pos.clone().setY(e.prop.pos.y - e.prop.half.y * 0.5);
+        if (e.speed > 9 && (e.surface === 'metal' || e.other === 'metal')) effects.sparks(at, null, 8);
+        else if (e.speed > 9) effects.dust(at, 4);
+        return;
+      }
+      case 'explode': {
+        const to = e.pos.clone().sub(eye);
+        const seen = sim.physics.ray(eye, to.clone().normalize(), Math.max(0.1, to.length() - 0.5), true) === null;
+        return effects.explosion(e.pos, sim.physics.ray(e.pos, down, 1.6, true)?.point ?? null, eye, seen);
+      }
+      case 'splash': return effects.splash(e.pos.clone().setY(sim.physics.water!.surfaceAt(e.pos.x, e.pos.y, e.pos.z) ?? e.pos.y), e.strength);
+      case 'stick': return effects.chips(e.prop.pos, forward);
+      case 'bolt': return effects.flare(e.pos, 0.35, [0.4, 0.8, 1]);
+      case 'boltHit':
+        effects.flare(e.pos, 0.3, [0.4, 0.8, 1]);
+        return effects.sparks(e.pos, e.normal, 6, 3);
+      case 'droneUp': return effects.flare(e.prop.pos, 0.6, [1, 0.6, 0.25], 0.3);
+      case 'droneHit': return effects.sparks(e.prop.pos, null, 10);
+      case 'droneDown':
+        effects.sparks(e.prop.pos, null, 26, 8);
+        effects.flare(e.prop.pos, 0.9, [1, 0.7, 0.4], 0.14);
+        for (let i = 0; i < 5; i++) effects.smoke(e.prop.pos, 0.2);
+        return;
+      case 'hurt': return hud.hurt(e.amount);
+      case 'respawn':
+        effects.clear();
+        input.yaw = sim.player.yaw;
+        input.pitch = sim.player.pitch;
+        return;
+      case 'checkpoint':
+        if (!automated) localStorage.setItem(SAVE_KEY, String(e.index));
+        return hud.banner(e.name);
+      case 'wave': return hud.banner(`Wave ${e.wave} of ${e.of}`);
+      case 'cleared': return hud.banner(level!.checkpoint === level!.data.checkpoints.length - 1 ? 'The way to the landing is open' : 'Clear');
+      case 'win': {
+        localStorage.removeItem(SAVE_KEY);
+        const s = Math.round(e.time);
+        const deaths = e.deaths === 0 ? 'no deaths' : e.deaths === 1 ? '1 death' : `${e.deaths} deaths`;
+        return hud.banner(`You made it out in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}, ${deaths}`, 3600);
+      }
+    }
+  };
+
   const frame = (now: number) => {
     const dt = MathUtils.clamp((now - last) / 1000, 0, MAX_FRAME);
     last = now;
 
+    clock += dt;
     if (running()) {
       sim.player.yaw = input.yaw;
       sim.player.pitch = input.pitch;
@@ -104,6 +180,7 @@ async function main(): Promise<void> {
     }
     for (const e of sim.drainEvents()) {
       audio.play(e);
+      show(e);
       if (e.type === 'launch' || e.type === 'punt') {
         hud.fire();
         gunView.fire();
@@ -125,20 +202,32 @@ async function main(): Promise<void> {
     const alpha = acc / TICK;
     eye.lerpVectors(sim.player.prevEye, sim.player.currEye, alpha);
     view.camera.position.copy(eye);
-    view.camera.rotation.set(input.pitch + kick.angle, input.yaw, kick.roll, 'YXZ');
+    const shake = effects.shake ** 2 * 0.035;
+    const wobble = (f: number) => Math.sin(clock * f) * shake;
+    view.camera.rotation.set(input.pitch + kick.angle + wobble(71), input.yaw + wobble(57), kick.roll + wobble(43), 'YXZ');
+    view.camera.updateMatrixWorld();
     props.update(alpha);
+    props.updateDrones(sim.drones, clock);
     gunView.update(dt, sim.gun, sim.player, input.yaw, input.pitch);
-    stage?.update(dt, eye);
+    stage?.update(dt, eye, alpha);
+    for (const b of sim.drones.bolts) effects.trail(b.pos);
+    if (clock > smokeAt) {
+      smokeAt = clock + 0.12;
+      for (const d of sim.drones.list) {
+        if (d.state === 'stunned' || (d.state === 'dead' && !d.prop.body.isSleeping())) effects.smoke(d.prop.pos, 0.06);
+      }
+    }
+    effects.update(running() ? dt : 0, view.camera);
     debug.update(sim);
-    hud.update(dt, sim, view.backend);
-    audio.update(eye, sim.player.forward(forward), sim.gun.held?.prop.mass ?? null, sim.gun.candidateInRange || !!sim.gun.held);
+    hud.update(dt, sim, view.backend, !!stage?.underwater);
+    audio.update(eye, sim.player.forward(forward), sim.gun.held?.prop.mass ?? null, sim.gun.candidateInRange || !!sim.gun.held, sim.drones, !!stage?.underwater, indoors(eye));
     view.render();
     frames++;
   };
   void view.renderer.setAnimationLoop(frame);
 
   if (automated) {
-    Object.assign(window, { __game: { sim, input, view, debug, stage, get frames() { return frames; } } });
+    Object.assign(window, { __game: { sim, input, view, debug, stage, audio, get frames() { return frames; } } });
   }
 }
 
