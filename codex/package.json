@@ -1,0 +1,39 @@
+{
+  "name": "counterflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --import tsx --test tests/*.test.ts tests/*.test.mjs",
+    "test:browser": "node tests/play.mjs",
+    "portable": "npm run build && node scripts/portable.mjs",
+    "format": "prettier --write src scripts tests index.html tsconfig.json package.json",
+    "bake": "node scripts/bake.mjs",
+    "test:lighting": "node tests/lab.mjs --check && node tests/lab.mjs --gl --check",
+    "compare": "node tests/lab.mjs --full",
+    "textures": "node scripts/materials.mjs",
+    "canal": "node tests/canal.mjs --full --alpha",
+    "test:canal": "node tests/canal.mjs --check && node tests/canal.mjs --gl --check",
+    "test:station": "node tests/station.mjs --check && node tests/station.mjs --check --gl",
+    "station": "node tests/station.mjs --full --offline --menu && node tests/station.mjs --full --solved",
+    "bench": "node tests/bench.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "sharp": "^0.35.6",
+    "three-mesh-bvh": "^0.10.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

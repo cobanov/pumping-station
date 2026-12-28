@@ -1,0 +1,32 @@
+{
+  "name": "pumping-station",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "bake": "node tools/bake/bake.ts",
+    "textures": "node tools/textures/fetchCc0.ts && node tools/textures/convert.ts && node tools/textures/makeDecals.ts",
+    "test": "vitest run",
+    "bench": "npm run build && node tools/bench.mjs webgpu && node tools/bench.mjs webgl",
+    "play": "playwright test"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "lil-gui": "^0.21.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

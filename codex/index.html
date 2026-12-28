@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Counterflow · Lower Canal</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/hud.css" />
+  </head>
+  <body>
+    <canvas id="game" aria-label="Counterflow 3D practice hall"></canvas>
+    <div id="flash"></div>
+    <div id="hurt"></div>
+    <div id="health" hidden>
+      <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22" aria-label="Health">
+        <path d="M8 1h8v7h7v8h-7v7H8v-7H1V8h7z" />
+      </svg>
+      <span id="vitality">100</span>
+      <div class="track"><div id="meter"></div></div>
+    </div>
+    <div id="orders" hidden>
+      <div class="caption">
+        <div id="route" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <span id="sector"></span>
+      </div>
+      <div id="goal"></div>
+      <div id="hint"></div>
+    </div>
+    <div id="notice" hidden></div>
+    <section id="result" hidden>
+      <div class="eyebrow">LOWER CANAL &nbsp; / &nbsp; COMPLETE</div>
+      <h2>Flow restored</h2>
+      <p>Outlet secured. All eight drones disabled.</p>
+      <button data-key="StartOver">Play again</button>
+    </section>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 48 36" width="46" height="36" fill="currentColor">
+          <path d="M1 17 12 2h34l-6 8H17l-5 7zm46 2L36 34H2l6-8h23l5-7zM14 22l6-8h14l-6 8z" />
+        </svg>
+        <div>
+          <h1>COUNTERFLOW</h1>
+          <span>PUMP HALL <b>/</b> 01</span>
+        </div>
+      </div>
+      <nav>
+        <button id="mute" data-key="KeyM" aria-pressed="false">
+          <kbd>M</kbd> <span id="audioState">Sound on</span>
+        </button>
+        <button data-key="KeyR"><kbd>R</kbd> Reset</button
+        ><button data-key="KeyH"><kbd>H</kbd> Controls</button>
+      </nav>
+    </header>
+    <div id="reticle"><i></i><i></i><i></i><i></i></div>
+    <div id="tips">
+      <div><span class="mouse r"></span> Grab <b>/</b> drop</div>
+      <div><span class="mouse"></span> Launch <b>/</b> punt</div>
+    </div>
+    <div id="briefing">
+      <div class="eyebrow" id="runState">CANAL PUMPING STATION</div>
+      <div id="chapterTitle"><span id="section-id">01</span><span id="chapter">Induction</span></div>
+      <p id="summary">Preparing the pumping station…</p>
+      <button id="play" disabled>Loading…</button>
+      <div class="bindings">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><i class="mouse r"></i> Grab</span>
+        <span><i class="mouse"></i> Launch</span>
+      </div>
+    </div>
+    <section id="help" hidden>
+      <h2>Controls</h2>
+      <dl>
+        <dt>Move / look</dt>
+        <dd>W A S D / Mouse</dd>
+        <dt>Sprint / jump</dt>
+        <dd>Shift / Space</dd>
+        <dt>Crouch</dt>
+        <dd>C or Ctrl</dd>
+        <dt>Grab or drop</dt>
+        <dd>Right click</dd>
+        <dt>Pull from range</dt>
+        <dd>Hold right</dd>
+        <dt>Launch or punt</dt>
+        <dd>Left click</dd>
+        <dt>Reset bay</dt>
+        <dd>R</dd>
+        <dt>Live tuning</dt>
+        <dd>T</dd>
+        <dt>Colliders / gun data</dt>
+        <dd>F2 / F3</dd>
+        <dt>Sound on / off</dt>
+        <dd>M</dd>
+        <dt>Pause</dt>
+        <dd>Esc</dd>
+      </dl>
+      <p>
+        Grab the wooden crate and launch it at a striped target. Hit a drum off-center to make it spin.
+      </p>
+      <button data-key="KeyH">Close</button>
+    </section>
+    <section id="tuning" hidden></section>
+    <pre id="debug" hidden></pre>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

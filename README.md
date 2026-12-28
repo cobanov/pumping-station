@@ -1,23 +1,52 @@
-# Pumping Station
+# Pumping Station · Claude & Codex
 
-A first-person physics game in three.js, built around a gravity gun. See [docs/PLAN.md](docs/PLAN.md) for the milestones and file structure, and [CREDITS.md](CREDITS.md) for sources.
+Two independent takes on the same game brief. Use a gravity gun to move heavy objects, solve physics puzzles and fight drones in an abandoned canal pumping station. Both games run in the browser with Three.js and Rapier.
 
-| Command | What it does |
+| [Claude · Pumping Station](claude/README.md) | [Codex · Counterflow](codex/README.md) |
+| :---: | :---: |
+| [![Claude’s opening yard with a wall target and wooden crates](docs/claude.jpg)](docs/claude.jpg) | [![Codex’s induction hall with a 20 kg crate and shutter target](docs/codex.jpg)](docs/codex.jpg) |
+| `npm run claude` | `npm run codex` |
+| [Open port 5188](http://127.0.0.1:5188/) | [Open port 5189](http://127.0.0.1:5189/) |
+
+## Play locally
+
+Use Node.js 24 or 26 with npm, a desktop browser and a mouse. Run these commands in a terminal.
+
+```sh
+git clone https://github.com/cobanov/pumping-station.git
+cd pumping-station
+npm run compare
+```
+
+To play just one version, replace the last command with `npm run claude` or `npm run codex`. The first run installs each selected game's dependencies from its own lockfile. The lighting and textures are already included.
+
+Open [Claude](http://127.0.0.1:5188/) or [Codex](http://127.0.0.1:5189/) once the server is ready. Click **Click to play** in Claude or **Start shift** in Codex. Keep the terminal open while you play. **Ctrl+C** stops the servers.
+
+## Compare the games
+
+Open both links in separate tabs. In each opening area, grab a wooden crate and launch it at the red target. Try pulling a distant object, carrying it against a wall and launching objects of different weights. Press **Esc** to release the mouse before switching tabs. Each game saves its own checkpoints.
+
+For a visual comparison, use the same window size and set Claude’s resolution to **Full** in its start menu. Both versions support WebGPU and a WebGL2 fallback. To try WebGL2 directly, open [Claude with WebGL2](http://127.0.0.1:5188/?webgl) and [Codex with WebGL2](http://127.0.0.1:5189/?webgl).
+
+## Controls
+
+| Action | Both games |
 | --- | --- |
-| `npm run dev` | Game at http://localhost:5188 (`?webgl` forces the WebGL2 fallback) |
-| `npm run bake station` | Bake light for a room: `station`, `yard` or `lighting`. The full level takes about 7 minutes on 10 cores, the small rooms about 20 s. Add `-- --fast` for a draft in under a minute |
-| `npm run textures` | Download the CC0 originals to `assets-src/`, convert them and paint the decals. Needs ImageMagick. Bake again afterwards |
-| `npm test` | Unit tests on the real physics |
-| `npm run play` | Playwright plays the game and saves screenshots to `shots/` |
-| `npm run bench` | Build, then measure the first load and the frame cost on both backends |
-| `npm run build` | Type check and production build |
+| Move and look | WASD and mouse |
+| Sprint, jump, crouch | Shift, Space, Ctrl or C |
+| Pull and grab | Hold right mouse |
+| Drop | Right click while holding |
+| Launch or punt | Left click |
+| Retry checkpoint | R |
+| Release mouse | Esc |
 
-All gameplay numbers are in `src/config/tuning.ts`. Press P in the game to edit them live.
+## Development
 
-The game opens the full level, `station`. Your checkpoint is saved in the browser, and R goes back to it. `?checkpoint=0` to `?checkpoint=5` start at the yard, pump hall, basin, cell room, workshop or arena. The smaller test rooms are `?room=yard`, `?room=lighting` and `?room=greybox`.
+Each folder is a standalone project with its own sources, assets, tests and build scripts. To work on either version directly, run `npm ci` inside its folder, then `npm run dev`, `npm test` or `npm run build`. Run the versions separately when benchmarking.
 
-Changing the brushes or lights in `src/level/` makes the baked light stale, and the game says so until you bake again.
+| Version | Guide | Implementation | Credits |
+| --- | --- | --- | --- |
+| Claude | [Run and build](claude/README.md) | [Plan](claude/docs/PLAN.md) · [Source](claude/src/) | [Assets and libraries](claude/CREDITS.md) |
+| Codex | [Run and build](codex/README.md) | [Plan](codex/PLAN.md) · [Source](codex/src/) | [Assets and libraries](codex/CREDITS.md) |
 
-## License
-
-[MIT](LICENSE). The Poly Haven source textures are CC0 and are listed in [CREDITS.md](CREDITS.md).
+[MIT license](LICENSE)

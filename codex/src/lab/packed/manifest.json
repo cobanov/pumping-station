@@ -1,0 +1,50 @@
+{
+  "gravel": {
+    "id": "gravelly_sand",
+    "size": 512,
+    "average": [0.15986978, 0.12630613, 0.10185153],
+    "gain": [0.82, 0.94, 1.19],
+    "hashes": {
+      "gravelly_sand_diff_1k.jpg": "bc1624594ce807f04eaa023f6f9df93ffefd20904570cd46ca302b954ef80eec",
+      "gravelly_sand_ao_1k.jpg": "79a7c884553e7f754e4d0d6005d22f493af5884815f8a4bc9719cafd914c7bb0",
+      "gravelly_sand_nor_gl_1k.jpg": "7ccb08525d46520a6d00262f4f73483b3569cc6cbc2908da069f033290d1c2f8",
+      "gravelly_sand_rough_1k.jpg": "57188f62c17950f96a5f2b8ce11bc9776e2b5bff8eff5c903402d89553ba3654"
+    }
+  },
+  "mud": {
+    "id": "mud_forest",
+    "size": 512,
+    "average": [0.04507695, 0.03258393, 0.01849873],
+    "gain": [1.15, 1.33, 1.64],
+    "hashes": {
+      "mud_forest_diff_1k.jpg": "6b874ef298dd06671624032311e0dd1456251a92e396883852bf5ec75cd099eb",
+      "mud_forest_ao_1k.jpg": "97035a7d6f247293842de586994d30185224869c53a285b4af2bf1d98154ea6e",
+      "mud_forest_nor_gl_1k.jpg": "7ccce706a05d804ecf961c4c6be2ab5f496e717e05b13bd87fa086c9e082c3cf",
+      "mud_forest_rough_1k.jpg": "311356ce27ac527a429184145a5939c015b6f1671886e6f6370591cb03331861"
+    }
+  },
+  "stone": {
+    "id": "concrete_wall_004",
+    "size": 512,
+    "average": [0.2630077, 0.25750779, 0.23888617],
+    "gain": [1.32, 1.34, 1.48],
+    "hashes": {
+      "concrete_wall_004_diff_1k.jpg": "446261c8d9ae49e5ca9858fe590a71a53cbd3c3b5fcf54f6adcc5c14a649c14f",
+      "concrete_wall_004_ao_1k.jpg": "02a8595ac86a34fe8abc98f86d43752732af18573a7cb1880c094528a482969d",
+      "concrete_wall_004_nor_gl_1k.jpg": "91fb0da4686d6735e6091974c235c0eefd26fd27840547cbfe03b1e6fcde3544",
+      "concrete_wall_004_rough_1k.jpg": "ca10ef32dd1cc81c87fbb6a711ede7fde317a4caa0b4f574cc8203b642c05d03"
+    }
+  },
+  "rust": {
+    "id": "rusty_metal_02",
+    "size": 512,
+    "average": [0.29420974, 0.09844721, 0.0363205],
+    "gain": [1.04, 0.66, 0.48],
+    "hashes": {
+      "rusty_metal_02_diff_1k.jpg": "adaf094391518b6afe787a123942110aa88ef521c844f970b124420f5ed5d3d9",
+      "rusty_metal_02_ao_1k.jpg": "706691cbf624dd4591f1b66435efea48023f9bb04dd685110219cb4fe864d0f0",
+      "rusty_metal_02_nor_gl_1k.jpg": "995197a62cac6fbb000e6e6591a3330a3b77ef069c4ac58f505b586b9bdbd97b",
+      "rusty_metal_02_rough_1k.jpg": "178deb5896232f0498555676e55a3be1d6d197e2211d8d17cb8386a868bfd54a"
+    }
+  }
+}
