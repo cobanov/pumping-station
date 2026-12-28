@@ -23,18 +23,39 @@ test('the start button waits for the level and shows the progress', async ({ pag
   await page.screenshot({ path: 'shots/m5-02-menu.png' });
 });
 
+test('mouse speed turns the view faster', async ({ page }) => {
+  const d = new Driver(page);
+  await d.open('&room=station');
+  const swipe = async (speed: string) => {
+    await page.locator('#set-sensitivity').evaluate((e: HTMLInputElement, v) => {
+      e.value = v;
+      e.dispatchEvent(new Event('input'));
+    }, speed);
+    await page.mouse.move(300, 300);
+    const before = await d.eval<number>('return input.yaw');
+    await page.mouse.move(700, 300, { steps: 10 });
+    return ((before - (await d.eval<number>('return input.yaw'))) * 180) / Math.PI;
+  };
+  const one = await swipe('1');
+  expect(one).toBeGreaterThan(45);
+  expect(await swipe('3')).toBeCloseTo(one * 3, 0);
+  expect(await swipe('10')).toBeCloseTo(one * 10, 0);
+});
+
 test('settings survive a reload', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#start')).toBeEnabled({ timeout: 30_000 });
   await page.locator('#set-sensitivity').fill('1.6');
   await page.locator('#set-volume').fill('35');
   await page.locator('#set-resolution').selectOption('0.75');
+  await page.locator('#set-raw').selectOption('on');
   await expect(page.locator('#out-sensitivity')).toHaveText('1.60');
   await page.reload();
   await expect(page.locator('#start')).toBeEnabled({ timeout: 30_000 });
   await expect(page.locator('#out-sensitivity')).toHaveText('1.60');
   await expect(page.locator('#out-volume')).toHaveText('35%');
   await expect(page.locator('#set-resolution')).toHaveValue('0.75');
+  await expect(page.locator('#set-raw')).toHaveValue('on');
 });
 
 for (const backend of ['', '&webgl']) {

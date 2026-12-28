@@ -20,8 +20,8 @@ test('mouse moves the view, keys move the player', async ({ page }) => {
   await d.open();
   const yaw = await d.eval<number>('return input.yaw');
   await page.mouse.move(740, 330, { steps: 4 });
-  expect(await d.eval<number>('return input.yaw')).toBeCloseTo(yaw - 100 * 0.00115, 3);
-  expect(await d.eval<number>('return input.pitch')).toBeCloseTo(30 * 0.00115, 3);
+  expect(await d.eval<number>('return input.yaw')).toBeCloseTo(yaw - 100 * 0.0022, 3);
+  expect(await d.eval<number>('return input.pitch')).toBeCloseTo(30 * 0.0022, 3);
   await d.eval(`input.yaw = ${-Math.PI / 2}`);
   const x = await d.eval<number>('return player.pos.x');
   await d.hold('KeyW', 40);

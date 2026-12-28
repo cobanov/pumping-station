@@ -3,10 +3,10 @@ import type { Input } from '../input';
 import type { AutoScale } from '../render/autoScale';
 
 const KEY = 'pumping-station.settings';
-const DEFAULTS = { sensitivity: 1, volume: 100, resolution: 'auto' };
+const DEFAULTS = { sensitivity: 1, volume: 100, resolution: 'auto', raw: 'off' };
 type Values = typeof DEFAULTS;
 
-/** The three sliders in the menu, kept between visits. */
+/** The settings in the menu, kept between visits. */
 export class Settings {
   private readonly values: Values = { ...DEFAULTS };
 
@@ -17,6 +17,7 @@ export class Settings {
         if (Number(saved.sensitivity) > 0) this.values.sensitivity = Number(saved.sensitivity);
         if (Number(saved.volume) >= 0) this.values.volume = Math.min(100, Number(saved.volume));
         if (typeof saved.resolution === 'string') this.values.resolution = saved.resolution;
+        if (saved.raw === 'on') this.values.raw = 'on';
       } catch {
         // Unreadable settings are the same as none
       }
@@ -41,15 +42,16 @@ export class Settings {
   }
 
   private set(key: keyof Values, value: string): void {
-    if (key === 'resolution') this.values.resolution = value;
+    if (key === 'resolution' || key === 'raw') this.values[key] = value;
     else this.values[key] = Number(value);
     this.apply();
     if (this.persist) localStorage.setItem(KEY, JSON.stringify(this.values));
   }
 
   private apply(): void {
-    const { sensitivity, volume, resolution } = this.values;
+    const { sensitivity, volume, resolution, raw } = this.values;
     this.input.sensitivity = sensitivity;
+    this.input.raw = raw === 'on';
     this.audio.volume = volume / 100;
     this.scale.setFixed(Number(resolution) > 0 ? Number(resolution) : null);
     for (const key of Object.keys(DEFAULTS) as (keyof Values)[]) this.field(key).value = String(this.values[key]);

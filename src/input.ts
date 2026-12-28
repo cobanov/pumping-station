@@ -1,7 +1,7 @@
 import type { SimInput } from './sim/sim';
 
 /** Radians per mouse count. */
-const SENSITIVITY = 0.00115;
+const SENSITIVITY = 0.0022;
 const MAX_PITCH = (89 * Math.PI) / 180;
 
 /** Keyboard and mouse. Presses are latched until a tick reads them, so none are lost between ticks. */
@@ -9,6 +9,8 @@ export class Input {
   yaw = 0;
   pitch = 0;
   sensitivity = 1;
+  /** Skip the system's pointer acceleration. Precise on a gaming mouse, but far too slow on trackpads and low DPI mice. */
+  raw = false;
   private readonly keys = new Set<string>();
   private buttons = 0;
   private primary = false;
@@ -63,8 +65,7 @@ export class Input {
 
   async lock(): Promise<void> {
     try {
-      // Raw counts, without the system's pointer acceleration.
-      await this.canvas.requestPointerLock({ unadjustedMovement: true });
+      await this.canvas.requestPointerLock({ unadjustedMovement: this.raw });
     } catch (e) {
       if ((e as DOMException).name === 'NotSupportedError') await Promise.resolve(this.canvas.requestPointerLock()).catch(() => {});
     }
