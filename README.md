@@ -17,3 +17,7 @@ All gameplay numbers are in `src/config/tuning.ts`. Press P in the game to edit 
 The game opens the full level, `station`. Your checkpoint is saved in the browser, and R goes back to it. `?checkpoint=0` to `?checkpoint=5` start at the yard, pump hall, basin, cell room, workshop or arena. The smaller test rooms are `?room=yard`, `?room=lighting` and `?room=greybox`.
 
 Changing the brushes or lights in `src/level/` makes the baked light stale, and the game says so until you bake again.
+
+## License
+
+[MIT](LICENSE). The Poly Haven source textures are CC0 and are listed in [CREDITS.md](CREDITS.md).
