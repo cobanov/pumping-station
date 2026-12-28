@@ -84,7 +84,7 @@ function work(): void {
             continue;
           }
           if (phase === 'direct') tracer.direct(f, i, j, Math.round(12 * q), rng, luxel);
-          else tracer.indirect(f, i, j, Math.round((phase === 'final' ? 44 : 16) * q), phase === 'final', rng, previous, luxel);
+          else tracer.indirect(f, i, j, Math.round((phase === 'final' ? 32 : 16) * q), phase === 'final', rng, previous, luxel);
           result.set(luxel, o);
         }
       }

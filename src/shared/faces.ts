@@ -1,8 +1,10 @@
-import { DEFAULT_LUXEL, inAir, type RoomBrush, type RoomData, type WorldMaterialId } from './room.ts';
+import { DEFAULT_LUXEL, inAir, type GroundBlend, type RoomBrush, type RoomData, type WorldMaterialId } from './room.ts';
 import type { Vec3 } from './rnm.ts';
 
 /** One visible brush side: a rectangle with its tangent frame and its lightmap chart. */
 export interface Face {
+  /** Set on top faces with a second material. */
+  blend?: GroundBlend;
   material: WorldMaterialId;
   /** Corner at u = 0, v = 0. */
   origin: Vec3;
@@ -77,7 +79,7 @@ export function buildFaces(room: RoomData): FaceLayout {
       const height = span(b);
       const luxel = brush.luxel ?? DEFAULT_LUXEL;
       const face: Face = {
-        material: brush.material, origin, t, b, n, width, height,
+        material: brush.material, origin, t, b, n, width, height, blend: n[1] > 0.5 ? brush.blend : undefined,
         nu: Math.max(2, Math.ceil(width / luxel) + 1), nv: Math.max(2, Math.ceil(height / luxel) + 1), x: 0, y: 0,
       };
       if (visible(room, face)) faces.push(face);
@@ -105,3 +107,9 @@ export function buildFaces(room: RoomData): FaceLayout {
   }
   return { faces, width: ATLAS_WIDTH, height: Math.ceil((y + shelf) / 4) * 4 };
 }
+
+/** Lightmap coordinate of a point on a face. Luxel centers run from edge to edge. */
+export const lightmapUv = (f: Face, l: { width: number; height: number }, u: number, v: number): [number, number] => [
+  (f.x + 0.5 + (u / f.width) * (f.nu - 1)) / l.width,
+  (f.y + 0.5 + (v / f.height) * (f.nv - 1)) / l.height,
+];

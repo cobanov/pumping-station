@@ -7,11 +7,13 @@ export const WORLD_FOV = 58.7;
 const GUN_FOV = 46;
 const SKY = 0xa9b0a8;
 
-/** Two passes: the world, then the gun with its own field of view and a fresh depth buffer. */
+/** Up to three passes: the 1/16 scale skybox, the world, then the gun with its own field of view and a fresh depth buffer. */
 export class View {
   readonly renderer: WebGPURenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(WORLD_FOV, 1, 0.05, 400);
+  /** Drawn first, behind everything. Moves the given camera to match the eye. */
+  backdrop: { scene: Scene; camera: PerspectiveCamera; follow(eye: PerspectiveCamera): void } | null = null;
   readonly gunScene = new Scene();
   /** Follows the eye, so the gun is lit in world space. */
   readonly gunMount = new Group();
@@ -74,6 +76,12 @@ export class View {
     this.gunMount.position.copy(this.camera.position);
     this.gunMount.quaternion.copy(this.camera.quaternion);
     r.autoClear = true;
+    if (this.backdrop) {
+      this.backdrop.follow(this.camera);
+      r.render(this.backdrop.scene, this.backdrop.camera);
+      r.autoClear = false;
+      r.clearDepth();
+    }
     r.render(this.scene, this.camera);
     r.autoClear = false;
     r.clearDepth();

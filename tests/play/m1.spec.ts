@@ -50,11 +50,14 @@ test('grab, carry, drop, launch', async ({ page }) => {
   await d.click('right');
   await d.eval(`input.yaw = ${-Math.PI / 2}; input.pitch = 0.12;`);
   await d.ticks(20);
+  // Sampled every frame, because a slow screenshot would let the crate land before its speed is read
+  await d.eval(`const b = physics.props.find((p) => p.type.id === 'smallCrate').body; window.__peak = 0;
+    const watch = () => { const v = b.linvel(); window.__peak = Math.max(window.__peak, Math.hypot(v.x, v.y, v.z)); requestAnimationFrame(watch); }; watch();`);
   await page.mouse.down({ button: 'left' });
   await d.ticks(3);
   await d.shot('12-launch');
   await page.mouse.up({ button: 'left' });
-  const speed = await d.eval<number>(`const v = physics.props.find((p) => p.type.id === 'smallCrate').body.linvel(); return Math.hypot(v.x, v.y, v.z)`);
+  const speed = await d.eval<number>('return window.__peak');
   expect(speed).toBeGreaterThan(30);
   await d.ticks(90);
   await d.shot('13-after-launch');

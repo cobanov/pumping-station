@@ -89,6 +89,8 @@ export async function cubemaps(game: any): Promise<{ right: number; mirrored: nu
   const N = 48;
   const rt = new RenderTarget(N, N, { type: FloatType });
   const grab = async (scene: Scene, cam: any) => {
+    // The game loop leaves this off between its passes
+    view.renderer.autoClear = true;
     view.renderer.setRenderTarget(rt);
     view.renderer.render(scene, cam);
     view.renderer.setRenderTarget(null);
@@ -101,6 +103,7 @@ export async function cubemaps(game: any): Promise<{ right: number; mirrored: nu
     return s / n;
   };
   const out = [];
+  stage.skybox.enter(view.scene);
   for (let i = 0; i < LIGHTING_ROOM.cubemaps.length; i++) {
     const p = new Vector3(...LIGHTING_ROOM.cubemaps[i]);
     const ball = (flip: number) => {
@@ -118,7 +121,7 @@ export async function cubemaps(game: any): Promise<{ right: number; mirrored: nu
     const sum = { right: 0, mirrored: 0 };
     const dirs = [[1, 0.1, 0.4], [-1, 0.2, 0.3], [0.3, 0, -1], [-0.4, -0.2, 1], [0.2, 1, 0.1], [0.3, -1, 0.2]];
     for (const d of dirs) {
-      const cam = new PerspectiveCamera(70, 1, 0.05, 80);
+      const cam = new PerspectiveCamera(70, 1, 0.05, 1500);
       cam.position.copy(p);
       cam.lookAt(p.clone().add(new Vector3(d[0], d[1], d[2])));
       cam.updateMatrixWorld();
@@ -132,5 +135,6 @@ export async function cubemaps(game: any): Promise<{ right: number; mirrored: nu
     }
     out.push(sum);
   }
+  stage.skybox.leave();
   return out;
 }

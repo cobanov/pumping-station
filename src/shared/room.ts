@@ -4,7 +4,9 @@ import type { Vec3 } from './rnm.ts';
  * A room as plain data. The baker, the physics and the renderer all read this, so they cannot disagree.
  * Light values are in display units: a white surface facing a light of strength 1 comes out at 1.
  */
-export type WorldMaterialId = 'brick' | 'plaster' | 'floor' | 'ceiling' | 'plate' | 'planks' | 'trim';
+export type WorldMaterialId =
+  | 'brick' | 'plaster' | 'floor' | 'ceiling' | 'concrete' | 'plate' | 'planks' | 'trim' | 'corrugated'
+  | 'mud' | 'gravel' | 'cobble';
 
 export interface RoomBrush {
   min: Vec3;
@@ -12,6 +14,29 @@ export interface RoomBrush {
   material: WorldMaterialId;
   /** Lightmap texel size in meters. */
   luxel?: number;
+  /** Second material painted over the top face with vertex alpha. */
+  blend?: GroundBlend;
+}
+
+export interface GroundBlend {
+  material: WorldMaterialId;
+  /** Soft round patches. `k` is the alpha at the center. */
+  spots: { x: number; z: number; r: number; k?: number }[];
+}
+
+export type DecalId = 'leak' | 'grime' | 'crack' | 'soot' | 'moss' | 'stripes' | 'number' | 'gauge';
+
+/** A box projected along `dir` onto every face inside it. */
+export interface RoomDecal {
+  id: DecalId;
+  pos: Vec3;
+  dir: Vec3;
+  /** Width and height in meters. */
+  size: [number, number];
+  /** Reach along `dir`, in meters. */
+  depth?: number;
+  /** Turn around `dir`, in radians. */
+  turn?: number;
 }
 
 export type RoomLight =
@@ -31,6 +56,14 @@ export interface RoomData {
   cubemaps: Vec3[];
   spawn: { pos: Vec3; yaw: number };
   props: { id: string; pos: Vec3; yaw?: number }[];
+  decals?: RoomDecal[];
+  /** Invisible walls. */
+  clips?: { min: Vec3; max: Vec3 }[];
+  fog: { color: Vec3; near: number; far: number };
+  /** The sky as seen directly, as a fraction of the light it gives. */
+  skyView: number;
+  /** Brightness of the lightmap debug views. Defaults to 0.5. */
+  debugExposure?: number;
 }
 
 export const DEFAULT_LUXEL = 0.2;

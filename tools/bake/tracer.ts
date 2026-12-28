@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Ray, Vector3 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { at, insideBrush, type Face, type FaceLayout } from '../../src/shared/faces.ts';
+import { groundAlpha } from '../../src/shared/ground.ts';
 import { dot, LAYER_COUNT, RNM_BASIS, toWorld, type Vec3 } from '../../src/shared/rnm.ts';
 import { inAir, pointFalloff, skyRadiance, type RoomData } from '../../src/shared/room.ts';
 
@@ -111,7 +112,12 @@ export class Tracer {
     const fx = x - x0;
     const fy = y - y0;
     const w = this.layout.width;
-    const a = this.albedo[f.material];
+    let a = this.albedo[f.material];
+    if (f.blend) {
+      const k = groundAlpha(f.blend, p.x, p.z);
+      const b = this.albedo[f.blend.material];
+      a = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+    }
     const i00 = (y0 * w + x0) * 3;
     const i01 = i00 + w * 3;
     for (let c = 0; c < 3; c++) {

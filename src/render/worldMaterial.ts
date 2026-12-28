@@ -2,7 +2,7 @@ import type { CubeTexture, DataArrayTexture, Texture } from 'three/webgpu';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import {
   attribute, cameraPosition, cross, cubeTexture, dot, float, Fn, mix, normalize, normalWorldGeometry, positionWorld,
-  reflect, saturate, select, texture, uniform, uv, vec3, vec4,
+  reflect, saturate, select, smoothstep, texture, uniform, uv, vec3, vec4,
 } from 'three/tsl';
 import { LAYER_BASIS, LAYER_FLAT, RNM_BASIS } from '../shared/rnm';
 import type { BlobShadows } from './blobShadows';
@@ -23,6 +23,8 @@ export const rnmDiffuse = Fn(([n, l0, l1, l2]: N[]) => {
 
 /** Debug switches shared by every world material. */
 export const worldDebug = {
+  /** Brightness of the raw light views. */
+  exposure: uniform(0.5),
   /** 1 shows baked light on plain grey. */
   lightmapOnly: uniform(0),
   /** 1 replaces every normal map with a flat one. */
@@ -42,6 +44,13 @@ export interface WorldTextures {
   detail: Texture;
 }
 
+/** Second ground material, mixed in by the `blend` vertex attribute. */
+export interface SecondLayer {
+  textures: WorldTextures;
+  /** Average brightness of the first base texture. Its dark gaps fill up first. */
+  average: number;
+}
+
 export interface WorldMaterialOptions {
   textures: WorldTextures;
   lightmap: DataArrayTexture;
@@ -52,6 +61,7 @@ export interface WorldMaterialOptions {
   detailScale: number;
   f0: number;
   tint: [number, number, number];
+  second?: SecondLayer;
 }
 
 export interface WorldMaterial {
@@ -66,7 +76,15 @@ export function createWorldMaterial(o: WorldMaterialOptions): WorldMaterial {
   const lmUv = attribute<'vec2'>('lightmapUv', 'vec2');
   const layer = (i: number): N => (texture(o.lightmap, lmUv) as N).depth(i).rgb;
 
-  const normalSample: N = texture(o.textures.normal, uv());
+  let normalSample: N = texture(o.textures.normal, uv());
+  let base: N = texture(o.textures.base, uv()).rgb;
+  if (o.second) {
+    const height = saturate(dot(base, vec3(1 / 3)).div(o.second.average * 2));
+    const alpha: N = attribute<'float'>('blend', 'float');
+    const k = smoothstep(height.mul(0.7), height.mul(0.7).add(0.3), alpha).toVar();
+    base = mix(base, (texture(o.second.textures.base, uv()) as N).rgb, k);
+    normalSample = mix(normalSample, texture(o.second.textures.normal, uv()), k);
+  }
   const mapped = normalize(normalSample.xyz.mul(2).sub(1));
   const n: N = select(d.normalOff.greaterThan(0.5), vec3(0, 0, 1), mapped);
 
@@ -81,7 +99,6 @@ export function createWorldMaterial(o: WorldMaterialOptions): WorldMaterial {
   const single = select(d.basisLayer.lessThan(0.5), l0, select(d.basisLayer.lessThan(1.5), l1, l2));
   const light: N = rnmDiffuse(n, l0, l1, l2);
 
-  const base: N = texture(o.textures.base, uv()).rgb;
   const detail: N = texture(o.textures.detail, uv().mul(o.detailScale)).rgb;
   const albedo = base.mul(detail).mul(2);
   const shade: N = o.shadows.factor(positionWorld, Ng);
@@ -95,8 +112,8 @@ export function createWorldMaterial(o: WorldMaterialOptions): WorldMaterial {
   const specular = env.mul(normalSample.a).mul(vec3(...o.tint)).mul(fresnel).mul(d.specular);
 
   let color: N = diffuse.add(specular);
-  color = select(d.lightmapOnly.greaterThan(0.5), layer(LAYER_FLAT).mul(0.5).mul(shade), color);
-  color = select(d.basisLayer.greaterThan(-0.5), single.mul(0.5), color);
+  color = select(d.lightmapOnly.greaterThan(0.5), layer(LAYER_FLAT).mul(d.exposure).mul(shade), color);
+  color = select(d.basisLayer.greaterThan(-0.5), single.mul(d.exposure), color);
   color = select(d.cubemapOnly.greaterThan(0.5), env, color);
 
   const m = new MeshBasicNodeMaterial();

@@ -27,7 +27,7 @@ async function main(): Promise<void> {
 
   await initPhysics();
   const sim = new Sim();
-  const room = ROOMS[params.get('room') ?? 'lighting'];
+  const room = ROOMS[params.get('room') ?? 'yard'];
   const greybox = room ? null : buildGreybox(sim);
   if (room) loadRoom(sim, room);
 

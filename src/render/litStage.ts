@@ -1,25 +1,25 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, CubeCamera, CubeRenderTarget, DataArrayTexture, DataUtils, Fog, Group, HalfFloatType,
+  BufferAttribute, BufferGeometry, Color, ConeGeometry, CubeCamera, CubeRenderTarget, DataArrayTexture, DataUtils, DoubleSide, Fog, Group, HalfFloatType,
   ImageBitmapLoader, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, RepeatWrapping,
   RGBAFormat, SphereGeometry, SRGBColorSpace, Texture, Vector3, type CubeTexture, type Object3D,
 } from 'three/webgpu';
-import { buildFaces, at, TILE, type Face, type FaceLayout } from '../shared/faces';
+import { buildFaces, at, lightmapUv, TILE, type Face, type FaceLayout } from '../shared/faces';
 import { evalCube, type ProbeGrid } from '../shared/probes';
-import type { Vec3 } from '../shared/rnm';
-import { roomHash, skyRadiance, type RoomData, type WorldMaterialId } from '../shared/room';
+import { groundAlpha } from '../shared/ground';
+import { dot, type Vec3 } from '../shared/rnm';
+import { roomHash, type DecalId, type RoomData, type WorldMaterialId } from '../shared/room';
 import type { Sim } from '../sim/sim';
 import { BlobShadows } from './blobShadows';
+import { DecalViews, loadDecalTextures } from './decalView';
 import { localLights, PropLight } from './propLight';
 import { lightWithProbes } from './propMaterial';
 import type { PropViews } from './propView';
 import type { View } from './renderer';
+import { Skybox, SKYBOX_MATERIALS } from './skybox';
 import { ANISOTROPY } from './textures';
 import { createWorldMaterial, worldDebug, type WorldTextures } from './worldMaterial';
 
 const CUBE_SIZE = 128;
-/** The sky seen directly, as a fraction of the light it gives. */
-const SKY_VIEW = 0.135;
-const FOG_COLOR = 0x8f978d;
 
 const SPEC: Record<WorldMaterialId, { f0: number; tint: Vec3; detail: number }> = {
   brick: { f0: 0.12, tint: [0.9, 0.9, 0.9], detail: 7 },
@@ -29,6 +29,11 @@ const SPEC: Record<WorldMaterialId, { f0: number; tint: Vec3; detail: number }> 
   plate: { f0: 0.34, tint: [0.95, 1, 0.97], detail: 10 },
   planks: { f0: 0.1, tint: [1, 0.95, 0.85], detail: 8 },
   trim: { f0: 0.18, tint: [0.9, 1, 0.92], detail: 9 },
+  concrete: { f0: 0.08, tint: [1, 1, 1], detail: 8 },
+  corrugated: { f0: 0.26, tint: [0.95, 1, 1], detail: 8 },
+  mud: { f0: 0.12, tint: [1, 0.98, 0.94], detail: 9 },
+  gravel: { f0: 0.08, tint: [1, 1, 1], detail: 9 },
+  cobble: { f0: 0.12, tint: [0.96, 1, 1], detail: 8 },
 };
 
 interface BakeMeta {
@@ -43,6 +48,8 @@ interface BakeMeta {
 export class LitStage {
   readonly shadows: BlobShadows;
   private readonly world = new Group();
+  private readonly decals: DecalViews;
+  private readonly skybox: Skybox;
   private readonly probeView = new Group();
   private readonly cubeView = new Group();
   private readonly propLights: PropLight[] = [];
@@ -51,23 +58,28 @@ export class LitStage {
 
   static async create(view: View, sim: Sim, room: RoomData, props: PropViews, gun: Object3D): Promise<LitStage> {
     const layout = buildFaces(room);
-    const materials = [...new Set(layout.faces.map((f) => f.material))];
-    const [bake, detail, ...sets] = await Promise.all([
+    const used = layout.faces.flatMap((f) => (f.blend ? [f.material, f.blend.material] : [f.material]));
+    const materials = [...new Set([...used, ...SKYBOX_MATERIALS])];
+    const [bake, detail, average, decals, ...sets] = await Promise.all([
       loadBake(room, layout),
       loadTexture('detail', false),
+      fetch('textures/average.json').then((r) => r.json() as Promise<Record<string, Vec3>>),
+      loadDecalTextures(room.decals ?? [], loadTexture),
       ...materials.map(async (id) => ({
         id, base: await loadTexture(`${id}_base`, true), normal: await loadTexture(`${id}_normal`, false),
       })),
     ]);
     const textures = Object.fromEntries(sets.map((s) => [s.id, { base: s.base, normal: s.normal, detail }]));
-    return new LitStage(view, sim, room, props, gun, layout, bake, textures);
+    return new LitStage(view, sim, room, props, gun, layout, bake, textures, average, decals);
   }
 
   private constructor(
     private readonly view: View, private readonly sim: Sim, room: RoomData, private readonly props: PropViews, gun: Object3D,
     layout: FaceLayout, bake: { lightmap: DataArrayTexture; probes: ProbeGrid }, textures: Record<string, WorldTextures>,
+    average: Record<string, Vec3>, decalTextures: Map<DecalId, Texture>,
   ) {
     const { scene, renderer } = view;
+    worldDebug.exposure.value = room.debugExposure ?? 0.5;
     const air = room.air;
     const lo = [0, 1, 2].map((i) => Math.min(...air.map((a) => a.min[i])));
     const hi = [0, 1, 2].map((i) => Math.max(...air.map((a) => a.max[i])));
@@ -87,23 +99,28 @@ export class LitStage {
     for (const f of layout.faces) {
       const c = at(f, f.width / 2, f.height / 2, 0.3);
       const d = room.cubemaps.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
-      const key = `${f.material}|${d.indexOf(Math.min(...d))}`;
+      const key = `${f.material}|${d.indexOf(Math.min(...d))}|${f.blend?.material ?? ''}`;
       groups.set(key, [...(groups.get(key) ?? []), f]);
     }
     for (const [key, faces] of groups) {
-      const [id, cube] = key.split('|') as [WorldMaterialId, string];
+      const [id, cube, second] = key.split('|') as [WorldMaterialId, string, WorldMaterialId | ''];
       const s = SPEC[id];
       const { material, setCubemap } = createWorldMaterial({
         textures: textures[id], lightmap: bake.lightmap, cubemap: blank,
         shadows: this.shadows, detailScale: s.detail, f0: s.f0, tint: s.tint,
+        second: second ? { textures: textures[second], average: average[id].reduce((a, b) => a + b, 0) / 3 } : undefined,
       });
       this.world.add(new Mesh(worldGeometry(faces, layout), material));
       assign.push(() => setCubemap(this.cubes[+cube].texture as CubeTexture));
     }
-    this.world.add(skyDome(room), ...fixtures(room));
+    this.world.add(...fixtures(room));
+    this.decals = new DecalViews(room, layout, decalTextures, bake.lightmap, this.shadows);
+    this.world.add(this.decals.root);
     scene.add(this.world);
-    scene.background = new Color(0);
-    scene.fog = new Fog(FOG_COLOR, 6, 60);
+    scene.background = null;
+    scene.fog = new Fog(new Color(...room.fog.color), room.fog.near, room.fog.far);
+    this.skybox = new Skybox(room, textures);
+    view.backdrop = this.skybox;
 
     const lights = localLights(room);
     const makeLight = () => new PropLight(bake.probes, lights, sim.physics);
@@ -127,12 +144,15 @@ export class LitStage {
     this.props.root.visible = false;
     worldDebug.specular.value = 0;
     this.shadows.render(renderer, scene);
+    this.skybox.enter(scene);
+    renderer.autoClear = true;
     room.cubemaps.forEach((p, i) => {
-      const cam = new CubeCamera(0.05, 60, this.cubes[i]);
+      const cam = new CubeCamera(0.05, 1500, this.cubes[i]);
       cam.position.set(...p);
       cam.updateMatrixWorld();
       cam.update(renderer, scene);
     });
+    this.skybox.leave();
     worldDebug.specular.value = 1;
     this.props.root.visible = true;
   }
@@ -249,24 +269,39 @@ async function loadBake(room: RoomData, layout: FaceLayout): Promise<{ lightmap:
   };
 }
 
+/** Blended ground needs vertices to paint on. Everything else is one quad per face. */
+const BLEND_CELL = 0.4;
+
 export function worldGeometry(faces: Face[], layout: FaceLayout): BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const tan: number[] = [];
   const uvs: number[] = [];
   const lm: number[] = [];
+  const blend: number[] = [];
   const idx: number[] = [];
   for (const f of faces) {
     const o = pos.length / 3;
-    for (const [su, sv] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-      const p = at(f, su * f.width, sv * f.height);
-      pos.push(...p);
-      nor.push(...f.n);
-      tan.push(...f.t);
-      uvs.push((p[0] * f.t[0] + p[1] * f.t[1] + p[2] * f.t[2]) / TILE, (p[0] * f.b[0] + p[1] * f.b[1] + p[2] * f.b[2]) / TILE);
-      lm.push((f.x + 0.5 + su * (f.nu - 1)) / layout.width, (f.y + 0.5 + sv * (f.nv - 1)) / layout.height);
+    const nx = f.blend ? Math.ceil(f.width / BLEND_CELL) : 1;
+    const ny = f.blend ? Math.ceil(f.height / BLEND_CELL) : 1;
+    for (let j = 0; j <= ny; j++) {
+      for (let i = 0; i <= nx; i++) {
+        const [u, v] = [(i / nx) * f.width, (j / ny) * f.height];
+        const p = at(f, u, v);
+        pos.push(...p);
+        nor.push(...f.n);
+        tan.push(...f.t);
+        uvs.push(dot(p, f.t) / TILE, dot(p, f.b) / TILE);
+        lm.push(...lightmapUv(f, layout, u, v));
+        blend.push(f.blend ? groundAlpha(f.blend, p[0], p[2]) : 0);
+      }
     }
-    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const a = o + j * (nx + 1) + i;
+        idx.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1);
+      }
+    }
   }
   const g = new BufferGeometry();
   const set = (name: string, data: number[], size: number) => g.setAttribute(name, new BufferAttribute(new Float32Array(data), size));
@@ -275,21 +310,9 @@ export function worldGeometry(faces: Face[], layout: FaceLayout): BufferGeometry
   set('frameT', tan, 3);
   set('uv', uvs, 2);
   set('lightmapUv', lm, 2);
+  if (faces.some((f) => f.blend)) set('blend', blend, 1);
   g.setIndex(idx);
   return g;
-}
-
-function skyDome(room: RoomData): Mesh {
-  const g = new SphereGeometry(50, 32, 24);
-  const p = g.attributes.position;
-  const c = new Float32Array(p.count * 3);
-  const v = new Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).normalize();
-    c.set(skyRadiance(room.sky, [v.x, v.y, v.z]).map((x) => x * SKY_VIEW), i * 3);
-  }
-  g.setAttribute('color', new BufferAttribute(c, 3));
-  return new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false }));
 }
 
 /** Simple visible lamps where the light comes from. */
@@ -299,7 +322,9 @@ function fixtures(room: RoomData): Object3D[] {
     if (l.kind === 'point') {
       const m = new Mesh(new SphereGeometry(0.045, 14, 10), new MeshBasicMaterial({ color: new Color(1, 0.86, 0.6), fog: false }));
       m.position.set(...l.pos);
-      out.push(m);
+      const shade = new Mesh(new ConeGeometry(0.15, 0.12, 18, 1, true), new MeshBasicMaterial({ color: new Color(0.035, 0.05, 0.042), side: DoubleSide }));
+      shade.position.set(l.pos[0], l.pos[1] + 0.07, l.pos[2]);
+      out.push(m, shade);
     }
     if (l.kind === 'area') {
       const m = new Mesh(new PlaneGeometry(l.edgeU[0], l.edgeV[2]), new MeshBasicMaterial({ color: new Color(0.92, 1, 0.92), fog: false }));
