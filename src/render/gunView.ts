@@ -6,6 +6,7 @@ import {
 import type { GravityGun } from '../sim/gravityGun';
 import type { Player } from '../sim/player';
 import { paintedMetal, woodTexture } from './textures';
+import { mergeParts } from './mergeParts';
 
 const FINGERS = 4;
 const { damp, clamp } = MathUtils;
@@ -145,6 +146,10 @@ export class GunView {
 
     this.body.scale.setScalar(0.86);
     this.root.add(this.body);
+    // Named parts move on their own, the rest becomes one mesh per material
+    for (const [name, o] of Object.entries({ needle: this.needle, core: this.core, glow: this.glow, arcs: this.arcs })) o.name = name;
+    for (const f of this.fingers) f.name = 'hinge', (f.userData.tip as Group).name = 'tip';
+    mergeParts(this.root);
   }
 
   fire(): void {

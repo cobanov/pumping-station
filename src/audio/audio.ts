@@ -21,10 +21,13 @@ const IMPACTS: Record<Surface, ImpactVoice> = {
 /** Drones close enough to hear at once. */
 const MOTORS = 3;
 
+const MASTER = 0.55;
+
 /** Every sound is synthesized. Impacts depend on both surfaces and on the impulse. */
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  private level = 1;
   private noise!: AudioBuffer;
   private humGain!: GainNode;
   private humOscs: OscillatorNode[] = [];
@@ -37,6 +40,12 @@ export class GameAudio {
   private wasOpen = false;
 
   /** Browsers only allow sound after a click. */
+  /** 0 to 1. */
+  set volume(v: number) {
+    this.level = v;
+    if (this.ctx) this.master.gain.setTargetAtTime(MASTER * v, this.ctx.currentTime, 0.02);
+  }
+
   unlock(): void {
     if (this.ctx) {
       void this.ctx.resume();
@@ -44,7 +53,7 @@ export class GameAudio {
     }
     const ctx = (this.ctx = new AudioContext());
     const limiter = new DynamicsCompressorNode(ctx, { threshold: -14, ratio: 8, attack: 0.002, release: 0.12 });
-    this.master = new GainNode(ctx, { gain: 0.55 });
+    this.master = new GainNode(ctx, { gain: MASTER * this.level });
     // Closes under water
     this.bus = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.5 });
     this.master.connect(this.bus).connect(limiter).connect(ctx.destination);

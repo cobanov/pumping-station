@@ -1,13 +1,20 @@
 import {
-  Color, DirectionalLight, Fog, Group, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, NoToneMapping,
+  Color, DirectionalLight, Fog, Group, HemisphereLight, NoToneMapping, PCFShadowMap, PerspectiveCamera, RenderPipeline, RenderTarget, Scene,
+  SRGBColorSpace, UnsignedByteType, WebGPURenderer,
 } from 'three/webgpu';
+import { texture } from 'three/tsl';
+import { AutoScale } from './autoScale';
 
 /** Vertical field of view. Equals 90 degrees across at 16:9. */
 export const WORLD_FOV = 58.7;
 const GUN_FOV = 46;
 const SKY = 0xa9b0a8;
 
-/** Up to three passes: the 1/16 scale skybox, the world, then the gun with its own field of view and a fresh depth buffer. */
+/**
+ * Up to three passes: the 1/16 scale skybox, the world, then the gun with its own field of view and a fresh depth buffer.
+ * They share one MSAA target, which goes to the canvas once. Rendering each pass to the canvas would resolve and convert
+ * the whole screen every time. Nothing here is brighter than white, so 8 bits with sRGB encoding are enough.
+ */
 export class View {
   readonly renderer: WebGPURenderer;
   readonly scene = new Scene();
@@ -18,10 +25,15 @@ export class View {
   /** Follows the eye, so the gun is lit in world space. */
   readonly gunMount = new Group();
   readonly gunCamera = new PerspectiveCamera(GUN_FOV, 1, 0.01, 10);
+  /** Lowers the internal resolution when the GPU cannot keep up. */
+  readonly autoScale = new AutoScale(() => this.resize());
+  private readonly frame = new RenderTarget(1, 1, { samples: 4, type: UnsignedByteType, colorSpace: SRGBColorSpace, resolveDepthBuffer: false });
+  private readonly output: RenderPipeline;
 
   constructor(canvas: HTMLCanvasElement, forceWebGL: boolean, studioLights: boolean) {
-    this.renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: 'high-performance' });
+    this.renderer = new WebGPURenderer({ canvas, antialias: false, forceWebGL, powerPreference: 'high-performance' });
     this.renderer.toneMapping = NoToneMapping;
+    this.output = new RenderPipeline(this.renderer, texture(this.frame.texture));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
@@ -63,6 +75,8 @@ export class View {
   private resize(): void {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.setSize(innerWidth, innerHeight);
+    const { width, height } = this.renderer.domElement;
+    this.frame.setSize(Math.max(1, Math.round(width * this.autoScale.scale)), Math.max(1, Math.round(height * this.autoScale.scale)));
     for (const c of [this.camera, this.gunCamera]) {
       c.aspect = innerWidth / innerHeight;
       c.updateProjectionMatrix();
@@ -75,16 +89,21 @@ export class View {
     this.gunCamera.quaternion.copy(this.camera.quaternion);
     this.gunMount.position.copy(this.camera.position);
     this.gunMount.quaternion.copy(this.camera.quaternion);
-    r.autoClear = true;
+    r.setRenderTarget(this.frame);
+    // Only the last pass needs its samples averaged. The WebGPU backend caches this switch, so it cannot change per pass there
+    this.frame.resolveColorBuffer = this.backend === 'WebGPU';
     if (this.backdrop) {
       this.backdrop.follow(this.camera);
       r.render(this.backdrop.scene, this.backdrop.camera);
-      r.autoClear = false;
-      r.clearDepth();
+      r.autoClearColor = false;
     }
+    // Every pass starts with fresh depth. Clearing it as part of the pass costs nothing, unlike clearDepth()
     r.render(this.scene, this.camera);
-    r.autoClear = false;
-    r.clearDepth();
+    r.autoClearColor = false;
+    this.frame.resolveColorBuffer = true;
     r.render(this.gunScene, this.gunCamera);
+    r.autoClearColor = true;
+    r.setRenderTarget(null);
+    this.output.render();
   }
 }

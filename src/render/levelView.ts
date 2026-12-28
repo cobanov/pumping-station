@@ -5,6 +5,7 @@ import {
 import { TILE } from '../shared/faces';
 import type { Drones } from '../sim/drones';
 import { facingRotation, PLATE_RADIUS, type Door, type LevelLogic } from '../sim/levelLogic';
+import { mergeParts } from './mergeParts';
 import type { PropLight } from './propLight';
 import { lightWithProbes } from './propMaterial';
 
@@ -68,6 +69,8 @@ export class LevelView {
       g.position.set(...p.data.pos);
       g.quaternion.copy(facingRotation(p.data.facing));
       this.plates.push({ lamp, face });
+      face.name = 'face';
+      mergeParts(g);
       lit(g, g.position.clone().add(new Vector3(...p.data.facing).multiplyScalar(0.5)));
     }
     for (const s of level.sockets) {
@@ -88,6 +91,7 @@ export class LevelView {
       g.position.set(...s.data.pos);
       g.quaternion.copy(s.rot);
       this.sockets.push({ lamp });
+      mergeParts(g);
       lit(g, g.position.clone().add(new Vector3(...s.data.facing).multiplyScalar(0.4)));
     }
     const shot = new MeshBasicMaterial({ color: new Color(0.75, 0.95, 1), fog: false });

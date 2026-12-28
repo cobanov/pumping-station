@@ -18,7 +18,7 @@ export class Input {
   /** @param freeMouse Accept mouse input without pointer lock. Used by automated play. */
   constructor(private readonly canvas: HTMLElement, private readonly freeMouse: boolean, onLockChange: () => void) {
     addEventListener('keydown', (e) => {
-      const typing = e.target instanceof HTMLInputElement;
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
       if (typing) return;
       if (!e.repeat) this.onKey.get(e.code)?.();
       if (!this.active) return;

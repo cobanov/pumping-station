@@ -10,6 +10,7 @@ import { dot, type Vec3 } from '../shared/rnm';
 import { roomHash, type DecalId, type RoomData, type WorldMaterialId } from '../shared/room';
 import type { Sim } from '../sim/sim';
 import { BlobShadows } from './blobShadows';
+import { mergeParts } from './mergeParts';
 import { LevelView } from './levelView';
 import { WaterView } from './waterView';
 import { DecalViews, loadDecalTextures } from './decalView';
@@ -67,18 +68,27 @@ export class LitStage {
   private readonly probes: ProbeGrid;
   private probesBuilt = false;
 
-  static async create(view: View, sim: Sim, room: RoomData, props: PropViews, gun: Object3D): Promise<LitStage> {
+  /** @param onProgress Called with the share of files that have arrived, 0 to 1. */
+  static async create(view: View, sim: Sim, room: RoomData, props: PropViews, gun: Object3D, onProgress: (share: number) => void): Promise<LitStage> {
     const layout = buildFaces(room);
     const used = layout.faces.flatMap((f) => (f.blend ? [f.material, f.blend.material] : [f.material]));
     const materials = [...new Set([...used, ...SKYBOX_MATERIALS])];
+    let done = 0;
+    let total = 0;
+    const track = <T>(p: Promise<T>): Promise<T> => {
+      total++;
+      return p.then((v) => (onProgress(++done / total), v));
+    };
+    const loadTexture = (name: string, color: boolean) => track(loadTextureFile(name, color));
     const [bake, detail, average, decals, ...sets] = await Promise.all([
-      loadBake(room, layout),
+      track(loadBake(room, layout)),
       loadTexture('detail', false),
       fetch('textures/average.json').then((r) => r.json() as Promise<Record<string, Vec3>>),
       loadDecalTextures(room.decals ?? [], loadTexture),
-      ...materials.map(async (id) => ({
-        id, base: await loadTexture(`${id}_base`, true), normal: await loadTexture(`${id}_normal`, false),
-      })),
+      ...materials.map(async (id) => {
+        const [base, normal] = await Promise.all([loadTexture(`${id}_base`, true), loadTexture(`${id}_normal`, false)]);
+        return { id, base, normal };
+      }),
     ]);
     const textures = Object.fromEntries(sets.map((s) => [s.id, { base: s.base, normal: s.normal, detail }]));
     return new LitStage(view, sim, room, props, gun, layout, bake, textures, average, decals);
@@ -127,10 +137,13 @@ export class LitStage {
       this.world.add(new Mesh(worldGeometry(faces, layout), material));
       assign.push(() => setCubemap(this.cubes[+cube].texture as CubeTexture));
     }
-    this.world.add(...fixtures(room));
+    this.world.add(fixtures(room));
     this.decals = new DecalViews(room, layout, decalTextures, bake.lightmap, this.shadows);
     this.world.add(this.decals.root);
     scene.add(this.world);
+    // Walls never move
+    this.world.updateMatrixWorld(true);
+    this.world.traverse((o) => (o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false));
     scene.background = null;
     this.fog = new Fog(new Color(...room.fog.color), room.fog.near, room.fog.far);
     scene.fog = this.fog;
@@ -268,7 +281,7 @@ export class LitStage {
   }
 }
 
-async function loadTexture(name: string, color: boolean): Promise<Texture> {
+async function loadTextureFile(name: string, color: boolean): Promise<Texture> {
   const loader = new ImageBitmapLoader();
   // Alpha carries the specular mask, so the browser must not premultiply. Row 0 is v = 0, so there is no flip.
   loader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'from-image' });
@@ -290,7 +303,7 @@ async function loadBake(room: RoomData, layout: FaceLayout): Promise<{ lightmap:
   };
   const [meta, data] = await Promise.all([
     get('json').then((r) => r.json() as Promise<BakeMeta>),
-    get('bin').then((r) => r.arrayBuffer()),
+    get('bin').then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),
   ]);
   if (meta.hash !== roomHash(room) || meta.width !== layout.width || meta.height !== layout.height) {
     throw new Error(`Baked light for "${room.name}" is out of date. Run: npm run bake ${room.name}`);
@@ -360,24 +373,30 @@ export function worldGeometry(faces: Face[], layout: FaceLayout): BufferGeometry
 }
 
 /** Simple visible lamps where the light comes from. */
-function fixtures(room: RoomData): Object3D[] {
-  const out: Object3D[] = [];
+function fixtures(room: RoomData): Object3D {
+  const bulb = new MeshBasicMaterial({ color: new Color(1, 0.86, 0.6), fog: false });
+  const shade = new MeshBasicMaterial({ color: new Color(0.035, 0.05, 0.042), side: DoubleSide });
+  const tube = new MeshBasicMaterial({ color: new Color(0.92, 1, 0.92), fog: false });
+  const tray = new MeshBasicMaterial({ color: new Color(0.06, 0.07, 0.062) });
+  const all = new Group();
+  const add = (g: BufferGeometry, m: MeshBasicMaterial, x: number, y: number, z: number) => {
+    const mesh = new Mesh(g, m);
+    mesh.position.set(x, y, z);
+    all.add(mesh);
+    return mesh;
+  };
   for (const l of room.lights) {
     if (l.kind === 'point') {
-      const m = new Mesh(new SphereGeometry(0.045, 14, 10), new MeshBasicMaterial({ color: new Color(1, 0.86, 0.6), fog: false }));
-      m.position.set(...l.pos);
-      const shade = new Mesh(new ConeGeometry(0.15, 0.12, 18, 1, true), new MeshBasicMaterial({ color: new Color(0.035, 0.05, 0.042), side: DoubleSide }));
-      shade.position.set(l.pos[0], l.pos[1] + 0.07, l.pos[2]);
-      out.push(m, shade);
+      const [x, y, z] = l.pos;
+      add(new SphereGeometry(0.045, 14, 10), bulb, x, y, z);
+      add(new ConeGeometry(0.15, 0.12, 18, 1, true), shade, x, y + 0.07, z);
     }
     if (l.kind === 'area') {
-      const m = new Mesh(new PlaneGeometry(l.edgeU[0], l.edgeV[2]), new MeshBasicMaterial({ color: new Color(0.92, 1, 0.92), fog: false }));
-      m.rotation.x = Math.PI / 2;
-      m.position.set(l.corner[0] + l.edgeU[0] / 2, l.corner[1], l.corner[2] + l.edgeV[2] / 2);
-      const tray = new Mesh(new BoxGeometry(l.edgeU[0] + 0.12, 0.07, l.edgeV[2] + 0.12), new MeshBasicMaterial({ color: new Color(0.06, 0.07, 0.062) }));
-      tray.position.copy(m.position).setY(l.corner[1] + 0.037);
-      out.push(m, tray);
+      const [w, d] = [l.edgeU[0], l.edgeV[2]];
+      const [x, y, z] = [l.corner[0] + w / 2, l.corner[1], l.corner[2] + d / 2];
+      add(new PlaneGeometry(w, d), tube, x, y, z).rotation.x = Math.PI / 2;
+      add(new BoxGeometry(w + 0.12, 0.07, d + 0.12), tray, x, y + 0.037, z);
     }
   }
-  return out;
+  return mergeParts(all);
 }

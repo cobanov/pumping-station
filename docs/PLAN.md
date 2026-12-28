@@ -17,6 +17,23 @@ A first-person physics game: one 10 to 15 minute level in an abandoned canal pum
 4. **The level.** Safe area, seesaw, floating barrels, power cell, drone arena, saw blades, explosive barrels, checkpoints, sound.
 5. **Performance and polish.** 60 fps at 1080p on an integrated GPU, first load under 60 MB.
 
+## Performance
+
+Measured with `npm run bench` on an Apple M4 (integrated GPU) at 1920x1080, production build, frames drawn back to back without waiting for the display. Six places in the level, worst one listed.
+
+| | Before milestone 5 | After |
+| --- | --- | --- |
+| GPU, WebGPU | 5.4 ms | 2.9 ms |
+| GPU, WebGL2 | 13.0 ms | 5.1 ms |
+| Draw calls | 443 | 221 |
+| First load | 39.2 MB | 30.7 MB |
+
+60 fps allows 16.7 ms. No weaker GPU has been measured. There the internal resolution drops in steps, down to 55% of the width and height, until frames arrive in time. If that does not help, for example under a 30 fps battery saver, it returns to full resolution. The menu can fix it at 100%, 75% or 50%.
+
+- The skybox, world and gun share one 4x MSAA target that is converted to the canvas once. Drawing each pass to the canvas made three.js resolve and convert the full screen up to five times per frame.
+- Props, the gun and level parts are one mesh per material, and copies of a prop share their geometry.
+- Lightmaps are stored gzipped and unpacked in the browser.
+
 ## File structure
 
 ```
@@ -48,7 +65,9 @@ src/
     station.ts           the level: brushes, lights, puzzles, checkpoints
     carve.ts             cuts doorways and windows out of a wall
   render/
-    renderer.ts          WebGPURenderer, WebGL2 fallback, two passes
+    renderer.ts          WebGPURenderer, WebGL2 fallback, all passes into one MSAA target
+    autoScale.ts         lowers the internal resolution when the GPU cannot keep up
+    mergeParts.ts        joins model parts into one mesh per material
     worldView.ts         static brushes with planar UVs
     propView.ts          prop meshes
     gunView.ts           gun model and animation
@@ -74,8 +93,9 @@ src/
     room.ts              room data types
     level.ts             puzzle, checkpoint and wave data types
   audio/audio.ts         synthesized sound
-  ui/                    debug panel, HUD, styles
+  ui/                    debug panel, HUD, saved settings, styles
 tools/
+  bench.mjs              first load size and frame cost of the production build
   bake/                  lightmap and probe baker, worker_threads
   textures/              CC0 download, PBR to base + normal/mask converter, decal painter
 public/

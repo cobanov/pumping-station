@@ -9,6 +9,7 @@ A first-person physics game in three.js, built around a gravity gun. See [docs/P
 | `npm run textures` | Download the CC0 originals to `assets-src/`, convert them and paint the decals. Needs ImageMagick. Bake again afterwards |
 | `npm test` | Unit tests on the real physics |
 | `npm run play` | Playwright plays the game and saves screenshots to `shots/` |
+| `npm run bench` | Build, then measure the first load and the frame cost on both backends |
 | `npm run build` | Type check and production build |
 
 All gameplay numbers are in `src/config/tuning.ts`. Press P in the game to edit them live.

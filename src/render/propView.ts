@@ -1,8 +1,9 @@
 import {
   BoxGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, Quaternion, SphereGeometry,
-  Shape, ExtrudeGeometry, Path, TorusGeometry, Vector2, type BufferGeometry, type Material, type Object3D,
+  Shape, ExtrudeGeometry, Path, TorusGeometry, Vector2, Vector3, type BufferGeometry, type Camera, type Material, type Object3D,
 } from 'three/webgpu';
 import { PROPS } from '../level/propCatalog';
+import { mergeParts } from './mergeParts';
 import type { Drones } from '../sim/drones';
 import type { Prop, PropType } from '../sim/prop';
 import { concreteTexture, crateTexture, paintedMetal, woodTexture } from './textures';
@@ -243,10 +244,17 @@ const BUILD: Record<string, () => Object3D> = {
 export class PropViews {
   readonly root = new Group();
   private readonly views: { prop: Prop; view: Object3D }[];
+  private tilt = 0;
 
   constructor(props: Prop[]) {
+    // Copies of a prop share their geometry
+    const models = new Map<string, Object3D>();
     this.views = props.map((prop) => {
-      const view = BUILD[prop.type.id]();
+      const { id } = prop.type;
+      if (!models.has(id)) models.set(id, mergeParts(BUILD[id]()));
+      const view = models.get(id)!.clone();
+      const eye = view.getObjectByName('eye') as Mesh | undefined;
+      if (eye) eye.material = (eye.material as Material).clone();
       this.root.add(view);
       return { prop, view };
     });
@@ -259,6 +267,18 @@ export class PropViews {
       view.position.lerpVectors(prop.prevPos, prop.pos, alpha);
       view.quaternion.slerpQuaternions(prop.prevRot as Quaternion, prop.rot as Quaternion, alpha);
     }
+  }
+
+  /**
+   * A carried blade lies flat at eye height, where only its edge would show. This tips the picture of it toward the player.
+   * The body stays level, so it still flies straight.
+   */
+  tiltBlade(held: Prop | null, camera: Camera, dt: number): void {
+    const blade = held?.type.blade ? held : null;
+    this.tilt = blade ? this.tilt + (0.3 - this.tilt) * Math.min(1, dt * 8) : 0;
+    if (!blade) return;
+    const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    this.viewOf(blade).quaternion.premultiply(new Quaternion().setFromAxisAngle(right, this.tilt));
   }
 
   /** Eyes brighten while a drone lines up a shot, and go dark when it is dead. */

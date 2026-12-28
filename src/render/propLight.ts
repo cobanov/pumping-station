@@ -40,6 +40,8 @@ export class PropLight {
   private started = false;
   private readonly last = new Vector3(Infinity);
   private still = 0;
+  /** Spreads the checks of resting props over time, so they do not all land in one frame. */
+  private readonly phase = Math.random();
 
   constructor(private readonly grid: ProbeGrid, private readonly lights: LocalLight[], private readonly physics: Physics) {
     this.seen = lights.map(() => 0);
@@ -50,8 +52,8 @@ export class PropLight {
     this.still = this.last.distanceToSquared(p) > 1e-6 ? 0 : this.still + dt;
     this.last.copy(p);
     if (this.still > REST) {
-      if (this.still < REST + 1) return;
-      this.still = REST - 0.3;
+      if (this.still < REST + 1 + this.phase) return;
+      this.still = REST - 0.2;
     }
     const k = this.started ? 1 - Math.exp(-dt / SMOOTH) : 1;
     this.started = true;

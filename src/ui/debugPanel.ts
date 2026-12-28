@@ -10,7 +10,7 @@ export class DebugPanel {
 
   constructor(view: { sensitivity: number }, onReset: () => void) {
     const defaults = structuredClone(TUNING) as unknown as Record<string, Section>;
-    this.gui.add(view, 'sensitivity', 0.1, 4, 0.05).name('mouse sensitivity');
+    this.gui.add(view, 'sensitivity', 0.1, 4, 0.05).name('mouse sensitivity').listen();
     for (const [name, values] of Object.entries(TUNING as unknown as Record<string, Section>)) {
       const folder = this.gui.addFolder(name);
       for (const key of Object.keys(values)) {

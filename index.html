@@ -31,12 +31,23 @@
           <dt>Right mouse</dt><dd>hold to pull, grab in range, press again to drop</dd>
           <dt>Left mouse</dt><dd>launch what you hold, or punt</dd>
           <dt>R</dt><dd>restart from the last checkpoint</dd>
-          <dt>1 / 2 / 3</dt><dd>lightmap only / normal maps off / one basis layer</dd>
-          <dt>4 / 5</dt><dd>light probes / cubemaps</dd>
-          <dt>6 / 7</dt><dd>show colliders / gun target and error</dd>
-          <dt>` or P</dt><dd>tuning panel (frees the mouse)</dd>
         </dl>
-        <button id="start">Click to play</button>
+        <details>
+          <summary>Debug views and tuning</summary>
+          <dl>
+            <dt>1 / 2 / 3</dt><dd>lightmap only / normal maps off / one basis layer</dd>
+            <dt>4 / 5</dt><dd>light probes / cubemaps</dd>
+            <dt>6 / 7</dt><dd>show colliders / gun target and error</dd>
+            <dt>` or P</dt><dd>tuning panel (frees the mouse)</dd>
+          </dl>
+        </details>
+        <div class="settings">
+          <label for="set-sensitivity">Mouse speed</label><input id="set-sensitivity" type="range" min="0.2" max="3" step="0.05" value="1" /><output id="out-sensitivity"></output>
+          <label for="set-volume">Volume</label><input id="set-volume" type="range" min="0" max="100" step="5" value="100" /><output id="out-volume"></output>
+          <label for="set-resolution">Resolution</label>
+          <select id="set-resolution"><option value="auto">Automatic</option><option value="1">Full</option><option value="0.75">75%</option><option value="0.5">50%</option></select>
+        </div>
+        <button id="start" disabled>Loading</button>
         <button id="again" class="plain" hidden>Start from the beginning</button>
         <p class="rooms">Test rooms: <a href="?room=yard">yard</a>, <a href="?room=lighting">baked lighting</a>, <a href="?room=greybox">greybox</a>, <a href="?">full level</a></p>
       </div>

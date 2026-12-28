@@ -2,11 +2,12 @@
  * Offline light baker.
  * Usage: node tools/bake/bake.ts [room] [--fast]
  *
- * Writes public/baked/<room>.json and <room>.bin: four half-float lightmap layers (flat normal, then the three
+ * Writes public/baked/<room>.json and <room>.bin (gzip): four half-float lightmap layers (flat normal, then the three
  * basis vectors), followed by the ambient cube probes.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { DataUtils } from 'three';
 import { ROOMS } from '../../src/level/rooms.ts';
@@ -225,7 +226,7 @@ async function main(): Promise<void> {
 
   const out = new URL('baked/', ROOT);
   mkdirSync(out, { recursive: true });
-  writeFileSync(new URL(`${name}.bin`, out), Buffer.from(half.buffer));
+  writeFileSync(new URL(`${name}.bin`, out), gzipSync(Buffer.from(half.buffer), { level: 9 }));
   writeFileSync(new URL(`${name}.json`, out), `${JSON.stringify({
     hash: roomHash(room), width: layout.width, height: layout.height, layers: LAYER_COUNT,
     probes: { min: room.probes.min, step: room.probes.step, dims, valid: valid.join('') },

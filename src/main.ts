@@ -16,6 +16,7 @@ import { initPhysics } from './sim/physics';
 import { Sim, type SimEvent } from './sim/sim';
 import { DebugPanel } from './ui/debugPanel';
 import { Hud } from './ui/hud';
+import { Settings } from './ui/settings';
 
 /** Longest catch-up after a stall. Beyond this the game slows down instead of spiraling. */
 const MAX_FRAME = 0.1;
@@ -26,6 +27,8 @@ async function main(): Promise<void> {
   const automated = params.has('test');
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const menu = document.getElementById('menu')!;
+  const startButton = document.getElementById('start') as HTMLButtonElement;
+  const again = document.getElementById('again') as HTMLButtonElement;
 
   await initPhysics();
   const sim = new Sim();
@@ -49,7 +52,9 @@ async function main(): Promise<void> {
   view.gunMount.add(gunView.root);
   if (greybox) view.scene.add(buildWorldView(greybox));
   props.update(1);
-  const stage = room ? await LitStage.create(view, sim, room, props, gunView.root) : null;
+  const stage = room ? await LitStage.create(view, sim, room, props, gunView.root, (share) => {
+    startButton.textContent = `Loading ${Math.round(share * 100)}%`;
+  }) : null;
 
   const audio = new GameAudio();
   const hud = new Hud();
@@ -59,30 +64,38 @@ async function main(): Promise<void> {
     else sim.resetProps();
     hud.toast(level ? 'Back to the checkpoint' : 'Props reset');
   };
-  const panel = new DebugPanel(input, reset);
+  const panel = new DebugPanel(new Settings(input, audio, view.autoScale, !automated), reset);
   const running = () => input.active || panel.open;
-  const syncMenu = () => menu.classList.toggle('hidden', running());
+  const story = document.getElementById('story')!;
+  const goal = story.textContent;
+  const syncMenu = () => {
+    menu.classList.toggle('hidden', running());
+    document.body.classList.toggle('paused', !running());
+    const begun = !!level && (level.checkpoint > 0 || level.won);
+    again.hidden = !begun;
+    again.classList.toggle('plain', !level?.won);
+    startButton.hidden = !!level?.won;
+    if (begun) startButton.textContent = `Continue from the ${level.data.checkpoints[level.checkpoint].name.toLowerCase()}`;
+  };
 
   input.yaw = sim.player.yaw;
   const start = () => {
     audio.unlock();
     void input.lock();
   };
-  document.getElementById('start')!.addEventListener('click', start);
+  startButton.textContent = 'Click to play';
+  startButton.disabled = false;
+  startButton.addEventListener('click', start);
+  again.addEventListener('click', () => {
+    sim.restart(0);
+    localStorage.removeItem(SAVE_KEY);
+    hud.banner('', 0);
+    story.textContent = goal;
+    start();
+  });
   canvas.addEventListener('mousedown', () => audio.unlock());
   input.bind('KeyR', reset);
-  if (!level) document.getElementById('story')!.textContent = 'Test room';
-  else if (level.checkpoint > 0) {
-    document.getElementById('start')!.textContent = `Continue from the ${level.data.checkpoints[level.checkpoint].name.toLowerCase()}`;
-    const again = document.getElementById('again') as HTMLButtonElement;
-    again.hidden = false;
-    again.addEventListener('click', () => {
-      sim.restart(0);
-      localStorage.removeItem(SAVE_KEY);
-      again.hidden = true;
-      start();
-    });
-  }
+  if (!level) story.textContent = 'Test room';
   for (const n of [1, 2, 3, 4, 5] as const) {
     input.bind(`Digit${n}`, () => hud.toast(stage?.toggle(n) ?? 'This view needs a baked room'));
   }
@@ -159,16 +172,24 @@ async function main(): Promise<void> {
         localStorage.removeItem(SAVE_KEY);
         const s = Math.round(e.time);
         const deaths = e.deaths === 0 ? 'no deaths' : e.deaths === 1 ? '1 death' : `${e.deaths} deaths`;
-        return hud.banner(`You made it out in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}, ${deaths}`, 3600);
+        const text = `You made it out in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}, ${deaths}`;
+        story.textContent = `${text}. Thanks for playing.`;
+        return hud.banner(text, 3600);
       }
     }
   };
 
+  /** Smoothed main thread time per frame, for the benchmark. */
+  let frameMs = 0;
   const frame = (now: number) => {
-    const dt = MathUtils.clamp((now - last) / 1000, 0, MAX_FRAME);
+    const now0 = performance.now();
+    const gap = now - last;
+    const dt = MathUtils.clamp(gap / 1000, 0, MAX_FRAME);
     last = now;
 
     clock += dt;
+    // Automated runs share the GPU with others, so their picture must not depend on speed
+    if (!automated || params.has('autoscale')) view.autoScale.frame(gap, frameMs);
     if (running()) {
       sim.player.yaw = input.yaw;
       sim.player.pitch = input.pitch;
@@ -207,6 +228,7 @@ async function main(): Promise<void> {
     view.camera.rotation.set(input.pitch + kick.angle + wobble(71), input.yaw + wobble(57), kick.roll + wobble(43), 'YXZ');
     view.camera.updateMatrixWorld();
     props.update(alpha);
+    props.tiltBlade(sim.gun.held?.prop ?? null, view.camera, dt);
     props.updateDrones(sim.drones, clock);
     gunView.update(dt, sim.gun, sim.player, input.yaw, input.pitch);
     stage?.update(dt, eye, alpha);
@@ -223,11 +245,12 @@ async function main(): Promise<void> {
     audio.update(eye, sim.player.forward(forward), sim.gun.held?.prop.mass ?? null, sim.gun.candidateInRange || !!sim.gun.held, sim.drones, !!stage?.underwater, indoors(eye));
     view.render();
     frames++;
+    frameMs += (performance.now() - now0 - frameMs) * 0.05;
   };
   void view.renderer.setAnimationLoop(frame);
 
   if (automated) {
-    Object.assign(window, { __game: { sim, input, view, debug, stage, audio, get frames() { return frames; } } });
+    Object.assign(window, { __game: { sim, input, view, debug, stage, audio, get frames() { return frames; }, get frameMs() { return frameMs; } } });
   }
 }
 

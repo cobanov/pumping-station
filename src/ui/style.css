@@ -35,18 +35,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f1d; col
 
 #menu { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(18, 21, 19, .62); }
 #menu.hidden { display: none; }
-#menu .panel { width: min(440px, calc(100vw - 32px)); padding: 26px 30px 28px; background: #262a27; border: 1px solid #3d433e; }
+#menu .panel { width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: 26px 30px 28px; background: #262a27; border: 1px solid #3d433e; }
 #menu h1 { margin: 0; font-size: 24px; font-weight: 600; }
 #menu .sub { margin: 2px 0 18px; color: #9aa094; }
 #menu .sub a { color: #b9d6c8; }
 #menu dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 0 0 22px; }
+#menu details { margin: -8px 0 22px; }
+#menu summary { color: #9aa094; cursor: pointer; }
+#menu details dl { margin: 8px 0 0; }
 #menu dt { color: #b9d6c8; white-space: nowrap; }
 #menu dd { margin: 0; }
 #menu button { width: 100%; padding: 11px; border: 0; background: #a9bfb2; color: #1a1e1b; font: 600 15px inherit; font-family: inherit; cursor: pointer; }
-#menu button:hover { background: #c0d3c7; }
+#menu button:disabled { background: #3a403b; color: #9aa094; cursor: default; }
+#menu button:not(:disabled):hover { background: #c0d3c7; }
 #menu button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #menu button.plain { margin-top: 8px; background: #3a403b; color: #d9dacb; font-weight: 400; }
 #menu button.plain:hover { background: #474e48; }
+#menu [hidden] { display: none; }
+#menu .settings { display: grid; grid-template-columns: auto 1fr 44px; align-items: center; gap: 8px 16px; margin: 0 0 22px; padding-top: 16px; border-top: 1px solid #3d433e; }
+#menu .settings output { text-align: right; font-variant-numeric: tabular-nums; }
+#menu .settings input { width: 100%; margin: 0; accent-color: #a9bfb2; }
+#menu .settings select { grid-column: 2 / 4; padding: 5px 8px; border: 1px solid #4c534d; background: #1f2320; color: inherit; font: inherit; }
+/* The menu covers the middle of the screen, so nothing may show through behind it */
+body.paused #hint, body.paused #banner, body.paused #toast, body.paused #crosshair { visibility: hidden; }
 #menu .rooms { margin: 16px 0 0; font-size: 13px; color: #9aa094; }
 #menu .rooms a { color: #b9d6c8; }
 .lil-gui.lil-root { max-height: 100vh; z-index: 5; }
