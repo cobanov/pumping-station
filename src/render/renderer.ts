@@ -1,0 +1,71 @@
+import {
+  Color, DirectionalLight, Fog, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, WebGPURenderer, NoToneMapping,
+} from 'three/webgpu';
+
+/** Vertical field of view. Equals 90 degrees across at 16:9. */
+export const WORLD_FOV = 58.7;
+const GUN_FOV = 46;
+const SKY = 0xa9b0a8;
+
+/** Two passes: the world, then the gun with its own field of view and a fresh depth buffer. */
+export class View {
+  readonly renderer: WebGPURenderer;
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(WORLD_FOV, 1, 0.05, 400);
+  readonly gunScene = new Scene();
+  readonly gunCamera = new PerspectiveCamera(GUN_FOV, 1, 0.01, 10);
+
+  constructor(canvas: HTMLCanvasElement, forceWebGL: boolean) {
+    this.renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = NoToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+
+    this.scene.background = new Color(SKY);
+    this.scene.fog = new Fog(SKY, 18, 95);
+    this.scene.add(new HemisphereLight(0xc3cdca, 0x6a6a5c, 2.9));
+    const sun = new DirectionalLight(0xe9dfc4, 2.3);
+    sun.position.set(-14, 22, 12);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.radius = 5;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+    Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 17, bottom: -17, near: 1, far: 60 });
+    this.scene.add(sun);
+
+    this.gunScene.add(new HemisphereLight(0xc3cdca, 0x6a6a5c, 2.8));
+    const key = new DirectionalLight(0xe9dfc4, 2.3);
+    key.position.set(-1.5, 3, 1.2);
+    this.gunScene.add(key);
+
+    addEventListener('resize', () => this.resize());
+  }
+
+  async init(): Promise<void> {
+    await this.renderer.init();
+    this.resize();
+  }
+
+  get backend(): string {
+    return (this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
+  }
+
+  private resize(): void {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.setSize(innerWidth, innerHeight);
+    for (const c of [this.camera, this.gunCamera]) {
+      c.aspect = innerWidth / innerHeight;
+      c.updateProjectionMatrix();
+    }
+  }
+
+  render(): void {
+    const r = this.renderer;
+    r.autoClear = true;
+    r.render(this.scene, this.camera);
+    r.autoClear = false;
+    r.clearDepth();
+    r.render(this.gunScene, this.gunCamera);
+  }
+}

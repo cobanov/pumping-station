@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pumping Station</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="flash"></div>
+    <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="toast"></div>
+    <pre id="readout"></pre>
+    <div id="menu">
+      <div class="panel">
+        <h1>Pumping Station</h1>
+        <p class="sub">Milestone 1: gravity gun test room</p>
+        <dl>
+          <dt>W A S D</dt><dd>move</dd>
+          <dt>Shift</dt><dd>sprint (not while carrying)</dd>
+          <dt>Space</dt><dd>jump</dd>
+          <dt>Ctrl or C</dt><dd>crouch</dd>
+          <dt>Right mouse</dt><dd>hold to pull, grab in range, press again to drop</dd>
+          <dt>Left mouse</dt><dd>launch what you hold, or punt</dd>
+          <dt>R</dt><dd>reset the props</dd>
+          <dt>6 / 7</dt><dd>show colliders / gun target and error</dd>
+          <dt>` or P</dt><dd>tuning panel (frees the mouse)</dd>
+        </dl>
+        <button id="start">Click to play</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
